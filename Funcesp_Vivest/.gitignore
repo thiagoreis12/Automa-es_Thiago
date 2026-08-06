@@ -1,0 +1,13 @@
+node_modules/
+dist/
+.env
+companies.local.json
+logs/
+*.log
+screenshots/
+downloads/
+coverage/
+.idea/
+.vscode/
+.DS_Store
+Thumbs.db

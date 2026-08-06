@@ -1,0 +1,9 @@
+node_modules
+dist
+coverage
+downloads
+logs
+screenshots
+.env
+companies.local.json
+.git

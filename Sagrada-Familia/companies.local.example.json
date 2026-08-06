@@ -1,0 +1,18 @@
+[
+  {
+    "id": "sagrada-familia-osasco",
+    "name": "Sagrada Familia Osasco",
+    "portalUrl": "https://3673prd-plano.cloudmv.com.br/mvautorizadorguias/",
+    "usuario": "SEU_USUARIO",
+    "senha": "SUA_SENHA",
+    "unidades": [{ "id": "osasco", "match": "OSASCO" }]
+  },
+  {
+    "id": "sagrada-familia-itapevi",
+    "name": "Sagrada Familia Itapevi",
+    "portalUrl": "https://3673prd-plano.cloudmv.com.br/mvautorizadorguias/",
+    "usuario": "SEU_USUARIO",
+    "senha": "SUA_SENHA",
+    "unidades": [{ "id": "itapevi", "match": "ITAPEVI", "autorizadorMatch": "FATURAMENTO" }]
+  }
+]

@@ -1,0 +1,14 @@
+[
+  {
+    "id": "dimeg-osasco",
+    "name": "DIMEG Osasco",
+    "usuario": "SEU_USUARIO",
+    "senha": "SUA_SENHA"
+  },
+  {
+    "id": "dimeg-itapevi",
+    "name": "DIMEG Itapevi",
+    "usuario": "SEU_USUARIO",
+    "senha": "SUA_SENHA"
+  }
+]

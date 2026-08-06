@@ -1,0 +1,51 @@
+# Dependencies
+node_modules/
+
+# Build output
+dist/
+
+# Environment
+.env
+.env.local
+
+# Credenciais locais (nunca versionar)
+companies.local.json
+
+# Sessao salva (cookies de autenticacao - NUNCA versionar)
+# cobre .session.json e .session.{id}.json (uma por empresa)
+.session*.json
+
+# Artefatos temporarios de investigacao
+_*.log
+_*.html
+_*.mjs
+
+# Downloads (XMLs/Excel gerados)
+downloads/
+
+# Logs
+logs/
+*.log
+
+# Screenshots
+screenshots/
+
+# Coverage
+coverage/
+
+# IDE
+.idea/
+.vscode/
+*.swp
+*.swo
+
+# OS
+.DS_Store
+Thumbs.db
+
+# Test
+*.test.js
+
+# Temporary
+tmp/
+temp/

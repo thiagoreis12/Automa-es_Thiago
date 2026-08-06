@@ -1,0 +1,14 @@
+node_modules
+dist
+coverage
+logs/*.log
+screenshots
+downloads
+.env
+.git
+.gitignore
+.idea
+.vscode
+*.md
+vitest.config.*
+src/**/__tests__

@@ -1,0 +1,9 @@
+[
+  {
+    "id": "core",
+    "name": "Core",
+    "login": "USUARIO_DO_PORTAL",
+    "password": "SENHA_DO_PORTAL",
+    "cnpj": "SOMENTE_DIGITOS"
+  }
+]

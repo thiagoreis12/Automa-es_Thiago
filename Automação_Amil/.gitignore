@@ -1,0 +1,10 @@
+node_modules/
+.env
+# Credenciais locais (nunca versionar)
+config/clinics.*.local.json
+config/*.local.json
+downloads/
+logs/
+state/
+*.log
+npm-debug.log*

@@ -1,0 +1,43 @@
+{
+  "name": "faturamento-orizon",
+  "version": "1.0.0",
+  "description": "Baixa lotes exportados + guias do portal Orizon Fature por periodo (API REST via sessao logada) e gera Excel + XMLs",
+  "type": "module",
+  "main": "dist/index.js",
+  "scripts": {
+    "start": "node dist/index.js",
+    "dev": "tsx src/index.ts",
+    "build": "tsc",
+    "test": "vitest",
+    "test:run": "vitest run",
+    "test:coverage": "vitest run --coverage",
+    "lint": "eslint src --ext .ts"
+  },
+  "keywords": [
+    "orizon",
+    "fature",
+    "automation",
+    "playwright",
+    "typescript"
+  ],
+  "author": "",
+  "license": "ISC",
+  "dependencies": {
+    "adm-zip": "^0.6.0",
+    "dotenv": "^17.2.3",
+    "exceljs": "^4.4.0",
+    "playwright": "^1.40.1",
+    "winston": "^3.11.0",
+    "xlsx": "^0.18.5",
+    "xml2js": "^0.6.2"
+  },
+  "devDependencies": {
+    "@types/adm-zip": "^0.5.8",
+    "@types/node": "^25.0.3",
+    "@types/xml2js": "^0.4.14",
+    "@vitest/coverage-v8": "^4.0.16",
+    "tsx": "^4.7.0",
+    "typescript": "^5.3.3",
+    "vitest": "^4.0.16"
+  }
+}

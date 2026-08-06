@@ -1,0 +1,12 @@
+{
+  "name": "recebimento-iamspe",
+  "private": true,
+  "description": "Download dos anexos do Movimento Recebido no Portal Prestador IAMSPE",
+  "scripts": {
+    "start": "node baixarMovimentoIAMSPE.js"
+  },
+  "dependencies": {
+    "dotenv": "^17.4.2",
+    "puppeteer": "^24.0.0"
+  }
+}

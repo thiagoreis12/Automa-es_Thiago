@@ -1,0 +1,26 @@
+import 'dotenv/config';
+import * as path from 'path';
+
+export const config = {
+  env: process.env.NODE_ENV || 'development',
+
+  browser: {
+    headless: process.env.HEADLESS === 'true',
+    slowMo: parseInt(process.env.SLOW_MO || '0', 10),
+    timeout: parseInt(process.env.TIMEOUT || '30000', 10),
+  },
+
+  paths: {
+    logs: path.join(process.cwd(), 'logs'),
+    downloads: path.join(process.cwd(), 'downloads'),
+    screenshots: path.join(process.cwd(), 'screenshots'),
+  },
+
+  log: {
+    level: process.env.LOG_LEVEL || 'info',
+  },
+} as const;
+
+export function isDevelopment(): boolean {
+  return config.env === 'development';
+}

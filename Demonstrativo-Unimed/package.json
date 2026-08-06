@@ -1,0 +1,14 @@
+{
+  "name": "demonstrativo-unimed",
+  "private": true,
+  "description": "Download de XMLs de demonstrativo no portal SGU-Card / Cmagnet (Unimed Ourinhos)",
+  "scripts": {
+    "start": "node baixarDemonstrativoUnimed.js",
+    "contar": "node verificarDownloads.js",
+    "menus": "node baixarDemonstrativoUnimed.js --listar-menus"
+  },
+  "dependencies": {
+    "dotenv": "^17.4.2",
+    "puppeteer": "^24.0.0"
+  }
+}

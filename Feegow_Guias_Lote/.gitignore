@@ -1,0 +1,12 @@
+.env
+config.local.json
+.venv/
+__pycache__/
+*.pyc
+downloads/
+logs/
+storage/
+screenshots/
+*.log
+.DS_Store
+Thumbs.db

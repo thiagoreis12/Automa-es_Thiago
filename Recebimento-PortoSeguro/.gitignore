@@ -1,0 +1,38 @@
+# Dependencies
+node_modules/
+
+# Build
+dist/
+
+# Environment
+.env
+.env.local
+
+# Credenciais locais (nunca versionar)
+companies.local.json
+
+# Logs
+logs/
+*.log
+
+# Downloads
+downloads/
+
+# Captures
+captures/
+
+# Screenshots
+screenshots/
+
+# IDE
+.idea/
+.vscode/
+*.swp
+*.swo
+
+# OS
+.DS_Store
+Thumbs.db
+
+# Test coverage
+coverage/

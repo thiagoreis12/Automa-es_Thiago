@@ -1,0 +1,36 @@
+# Dependencies
+node_modules/
+
+# Environment variables
+.env
+
+# Credenciais locais das empresas (nunca versionar)
+companies.local.json
+
+# Logs
+logs/
+*.log
+
+# Downloads
+downloads/
+
+# Screenshots
+screenshots/
+
+# Amostras locais
+samples/
+
+# Build
+dist/
+
+# IDE
+.idea/
+.vscode/
+
+# OS
+.DS_Store
+Thumbs.db
+
+# Playwright
+playwright-report/
+test-results/

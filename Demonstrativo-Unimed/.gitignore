@@ -1,0 +1,10 @@
+node_modules/
+downloads/
+debug/
+logs/
+*.log
+log_*.txt
+.env
+session_unimed.json
+.DS_Store
+Thumbs.db

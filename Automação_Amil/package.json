@@ -1,0 +1,22 @@
+{
+  "name": "automacao-amil",
+  "version": "1.0.0",
+  "description": "Automação para baixar Demonstrativo de Conta Médica e Demonstrativo de Pagamento do portal credenciado AMil, rodando em segundo plano via Worker Threads + Playwright.",
+  "main": "src/index.js",
+  "private": true,
+  "scripts": {
+    "start": "node src/index.js",
+    "dev": "cross-env WINDOW_MODE=visible node src/index.js",
+    "pronto-baby": "cross-env WINDOW_MODE=minimized node src/runProntoBaby.js",
+    "pronto-baby:cpl": "cross-env WINDOW_MODE=minimized node src/runProntoBaby.js CPL",
+    "pronto-baby:pb-pagamento": "cross-env WINDOW_MODE=minimized node src/runProntoBaby.js PB pagamento",
+    "postinstall": "playwright install chromium"
+  },
+  "dependencies": {
+    "dotenv": "^16.4.5",
+    "playwright": "^1.47.0"
+  },
+  "devDependencies": {
+    "cross-env": "^7.0.3"
+  }
+}

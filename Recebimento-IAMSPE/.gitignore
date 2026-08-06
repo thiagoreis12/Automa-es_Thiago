@@ -1,0 +1,10 @@
+node_modules/
+downloads/
+debug/
+logs/
+*.log
+log_*.txt
+.env
+companies.local.json
+.DS_Store
+Thumbs.db

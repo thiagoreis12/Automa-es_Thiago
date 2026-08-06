@@ -1,0 +1,44 @@
+{
+  "name": "bradesco-bot",
+  "version": "1.0.0",
+  "description": "Robo de automacao profissional para Bradesco Saude - Referenciados",
+  "main": "dist/index.js",
+  "scripts": {
+    "start": "node dist/index.js",
+    "dev": "tsx src/index.ts",
+    "capture": "tsx src/scripts/captureApis.ts",
+    "build": "tsc",
+    "test": "vitest",
+    "test:run": "vitest run",
+    "test:coverage": "vitest run --coverage"
+  },
+  "keywords": [
+    "automation",
+    "bot",
+    "bradesco",
+    "playwright"
+  ],
+  "author": "Diego Simas",
+  "license": "ISC",
+  "engines": {
+    "node": ">=18.0.0"
+  },
+  "dependencies": {
+    "@types/adm-zip": "^0.5.8",
+    "adm-zip": "^0.6.0",
+    "dotenv": "^17.2.3",
+    "pg": "^8.16.3",
+    "playwright": "^1.40.1",
+    "reflect-metadata": "^0.2.2",
+    "typeorm": "^0.3.28",
+    "winston": "^3.11.0",
+    "xlsx": "^0.18.5"
+  },
+  "devDependencies": {
+    "@types/node": "^25.0.3",
+    "@vitest/coverage-v8": "^4.0.16",
+    "tsx": "^4.7.0",
+    "typescript": "^5.3.3",
+    "vitest": "^4.0.16"
+  }
+}

@@ -1,0 +1,10 @@
+[
+  {
+    "id": "inepinstituto",
+    "name": "INEP Instituto",
+    "cpf": "SEU_CPF_SOMENTE_DIGITOS",
+    "cnpj": "SEU_CNPJ_SOMENTE_DIGITOS",
+    "password": "SUA_SENHA_DO_PORTAL",
+    "cdReferencia": []
+  }
+]

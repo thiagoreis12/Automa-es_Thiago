@@ -1,0 +1,10 @@
+[
+  {
+    "id": "core",
+    "name": "Core",
+    "code": "CODIGO_PRESTADOR_OPCIONAL",
+    "user": "USUARIO_DO_PORTAL",
+    "password": "SENHA_DO_PORTAL",
+    "cnpj": "SOMENTE_DIGITOS"
+  }
+]

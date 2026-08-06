@@ -1,0 +1,14 @@
+[
+  {
+    "id": "acesso1",
+    "usuario": "SEU_USUARIO_ORIZON",
+    "senha": "SUA_SENHA_ORIZON",
+    "loginUrl": "https://sso-fature.orizon.com.br/auth/realms/orizon-dativa/protocol/openid-connect/auth?client_id=fature_client&response_type=code&scope=openid&redirect_uri=https://sso-auth-codeflow-fature-apicast-production.api.ocppr.orizon.com.br/sso/token?user_key=SEU_USER_KEY_DO_ACESSO_1"
+  },
+  {
+    "id": "acesso2",
+    "usuario": "OUTRO_USUARIO",
+    "senha": "OUTRA_SENHA",
+    "loginUrl": "https://sso-fature.orizon.com.br/auth/realms/orizon-dativa/protocol/openid-connect/auth?client_id=fature_client&response_type=code&scope=openid&redirect_uri=https://sso-auth-codeflow-fature-apicast-production.api.ocppr.orizon.com.br/sso/token?user_key=SEU_USER_KEY_DO_ACESSO_2"
+  }
+]

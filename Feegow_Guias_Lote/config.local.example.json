@@ -1,0 +1,15 @@
+{
+  "periodo": {
+    "inicio": "2026-06",
+    "fim": "2026-06"
+  },
+  "clinica": {
+    "id": "inep",
+    "name": "INEP",
+    "unidade": "INEP INSTITUTO DE MEDICINA DIAGNOSTICA"
+  },
+  "convenios": [
+    "Bradesco Saúde SA",
+    "Mediservice"
+  ]
+}

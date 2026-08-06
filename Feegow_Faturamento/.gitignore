@@ -1,0 +1,17 @@
+node_modules/
+dist/
+.env
+*.local.json
+config.local*.json
+!config.local.example.json
+storage/
+logs/
+downloads/
+__pycache__/
+*.pyc
+.venv/
+venv/
+.pytest_cache/
+.idea/
+.vscode/
+Thumbs.db

@@ -1,0 +1,43 @@
+# Dependencies
+node_modules/
+
+# Build
+dist/
+
+# Environment
+.env
+
+# Credenciais locais (nunca versionar)
+companies.local.json
+orizon.local.json
+# Sessao salva do Playwright (cookies autenticados)
+.session*.json
+
+# Logs
+logs/
+*.log
+
+# Screenshots
+screenshots/
+
+# Downloads
+downloads/
+
+# Coverage
+coverage/
+
+# IDE
+.idea/
+.vscode/
+*.swp
+*.swo
+
+# OS
+.DS_Store
+Thumbs.db
+
+# Test
+*.test.js
+
+# Samples (contem XML real com dados de paciente - PHI)
+samples/

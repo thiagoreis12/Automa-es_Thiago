@@ -1,0 +1,76 @@
+# =============================================================================
+# Automações Aleevia — .gitignore raiz (monorepo)
+# Protege credenciais, sessões, dados de pacientes e artefatos de execução.
+# =============================================================================
+
+# --- IDE / ferramentas locais (podem conter histórico com senhas) ---
+.claude/
+.cursor/
+.idea/
+.vscode/
+*.swp
+*.swo
+
+# --- SO ---
+.DS_Store
+Thumbs.db
+desktop.ini
+
+# --- Dependências ---
+node_modules/
+.venv/
+venv/
+__pycache__/
+*.pyc
+.pytest_cache/
+
+# --- Segredos e credenciais ---
+.env
+.env.*
+!.env.example
+*.local.json
+!*.local.example.json
+companies.local.json
+orizon.local.json
+config.local*.json
+!config.local.example.json
+config/clinics.*.local.json
+
+# --- Sessões autenticadas (cookies/tokens) ---
+.session*.json
+storage/
+
+# --- Build ---
+dist/
+coverage/
+playwright-report/
+test-results/
+
+# --- Saídas de execução (podem conter PHI / dados financeiros) ---
+downloads/
+logs/
+debug/
+screenshots/
+samples/
+state/
+tmp/
+temp/
+
+# --- Logs (inclui log_*.txt usado por alguns bots) ---
+*.log
+log_*.txt
+
+# --- Dados clínicos baixados (XML TISS, planilhas, PDFs) ---
+Pronto Baby/
+
+# --- Chaves e certificados ---
+*.pem
+*.key
+*.p12
+*.pfx
+*.crt
+
+# --- Artefatos temporários de investigação ---
+_*.log
+_*.html
+_*.mjs
