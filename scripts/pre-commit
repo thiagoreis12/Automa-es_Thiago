@@ -1,0 +1,5 @@
+#!/bin/sh
+# Pre-commit hook - bloqueia commit de arquivos sensiveis.
+ROOT="$(git rev-parse --show-toplevel)"
+powershell.exe -NoProfile -ExecutionPolicy Bypass -File "$ROOT/scripts/check-secrets.ps1"
+exit $?
