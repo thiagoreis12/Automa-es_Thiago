@@ -1,0 +1,11 @@
+node_modules/
+downloads/
+debug/
+logs/
+perfil-navegador/
+*.log
+log_*.txt
+codigo.txt
+.env
+.DS_Store
+Thumbs.db

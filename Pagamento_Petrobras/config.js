@@ -30,7 +30,10 @@ function parseData(dataTexto, nomeCampo) {
 
 const DATA_INICIAL = process.env.PETROBRAS_DATA_INICIAL ? parseData(process.env.PETROBRAS_DATA_INICIAL, 'PETROBRAS_DATA_INICIAL') : null;
 
-const PASTA_SAIDA = process.env.PETROBRAS_PASTA_SAIDA || path.join(__dirname, 'downloads');
+// downloads/{Clínica}/{Convênio}/Demonstrativo de Pagamento/ — mesmo padrão usado
+// em todos os robôs dessa clínica (Assefaz, BNDES-FAPES, Caberj).
+const PASTA_BASE = process.env.PETROBRAS_PASTA_SAIDA || path.join(__dirname, 'downloads');
+const PASTA_SAIDA = path.join(PASTA_BASE, 'Fibroendoscopia', 'Petrobras', 'Demonstrativo de Pagamento');
 const PASTA_DEBUG = path.join(__dirname, 'debug');
 const HEADLESS = process.env.PETROBRAS_HEADLESS ? process.env.PETROBRAS_HEADLESS !== 'false' : true;
 

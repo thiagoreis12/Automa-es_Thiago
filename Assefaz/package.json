@@ -1,0 +1,12 @@
+{
+  "name": "assefaz",
+  "private": true,
+  "description": "Download dos XML de Demonstrativo de Pagamento no Portal Assefaz (GuiasTISS)",
+  "scripts": {
+    "start": "node baixarDemonstrativoAssefaz.js"
+  },
+  "dependencies": {
+    "dotenv": "^17.4.2",
+    "puppeteer": "^24.0.0"
+  }
+}

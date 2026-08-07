@@ -64,9 +64,15 @@ Ou direto: `npm start`
 
 ```
 downloads/
-  ultimos_240dias_01_nomedoarquivo.xml
-  ultimos_240dias_02_nomedoarquivo.xml
+  Fibroendoscopia/
+    Petrobras/
+      Demonstrativo de Pagamento/
+        ultimos_240dias_01_nomedoarquivo.xml
+        ultimos_240dias_02_nomedoarquivo.xml
 ```
+
+Pasta fixa por clínica/convênio/tipo — mesmo padrão usado nos outros robôs dessa
+clínica (Assefaz, BNDES-FAPES, Caberj).
 
 Arquivos já baixados (mesmo prefixo período+índice) são pulados se rodar de novo.
 

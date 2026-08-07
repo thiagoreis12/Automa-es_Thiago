@@ -1,0 +1,12 @@
+{
+  "name": "camperj",
+  "private": true,
+  "description": "Download dos Demonstrativos de Conta Médica e Pagamento Médico no Portal Credenciado Camperj",
+  "scripts": {
+    "start": "node baixarDemonstrativosCamperj.js"
+  },
+  "dependencies": {
+    "dotenv": "^17.4.2",
+    "puppeteer": "^24.0.0"
+  }
+}
