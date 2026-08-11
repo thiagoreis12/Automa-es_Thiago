@@ -55,7 +55,7 @@ function report(convenio, clinica, tipo, n) { results.push({ convenio, clinica, 
 
 // ---------- BRADESCO ----------
 {
-  const base = path.join(ROOT, 'Recebimento-Bradesco', 'downloads');
+  const base = path.join(ROOT, 'Bradesco-Recebimento', 'downloads');
   const map = { 'Bradesco (PB)': 'PB', 'Bradesco (IEP)': 'IEP', 'Bradesco (CPL)': 'CPL', 'Bradesco (HOME)': 'HOME' };
   for (const [srcName, clinica] of Object.entries(map)) {
     report('Bradesco', clinica, 'Analise', copyAllFiles(path.join(base, 'XML', srcName), path.join(OUT, 'Bradesco', clinica, ANA)));
@@ -65,7 +65,7 @@ function report(convenio, clinica, tipo, n) { results.push({ convenio, clinica, 
 
 // ---------- CASSI ----------
 {
-  const base = path.join(ROOT, 'Recebimento-Cassi', 'downloads');
+  const base = path.join(ROOT, 'Cassi-Recebimento', 'downloads');
   const map = {
     'Bco do Brasil - CASSI (PB)': 'PB',
     'Bco do Brasil - CASSI (CPL)': 'CPL',
@@ -83,7 +83,7 @@ function report(convenio, clinica, tipo, n) { results.push({ convenio, clinica, 
 
 // ---------- KLINI ----------
 {
-  const base = path.join(ROOT, 'Recebimento-Klini', 'downloads', '01-2025_a_07-2026');
+  const base = path.join(ROOT, 'Klini-Recebimento', 'downloads', '01-2025_a_07-2026');
   const map = {
     'Prontobaby Hospital Da Crianca Ltda': 'PB',
     'Iep Instituto De Especialidades Pediatricas Ltda': 'IEP',
@@ -99,7 +99,7 @@ function report(convenio, clinica, tipo, n) { results.push({ convenio, clinica, 
 
 // ---------- LEVE SAUDE ----------
 {
-  const base = path.join(ROOT, 'Recebimento-LeveSaude', 'downloads', '01-01-2025_a_31-07-2026');
+  const base = path.join(ROOT, 'LeveSaude-Recebimento', 'downloads', '01-01-2025_a_31-07-2026');
   const map = {
     'Leve Saude ( PB)': 'PB',
     'Leve Saude ( CPL)': 'CPL',
@@ -117,7 +117,7 @@ function report(convenio, clinica, tipo, n) { results.push({ convenio, clinica, 
 
 // ---------- SULAMERICA ----------
 {
-  const base = path.join(ROOT, 'Recebimento-Sulamerica', 'downloads');
+  const base = path.join(ROOT, 'Sulamerica-Recebimento', 'downloads');
   const dateDirs = fs.existsSync(base) ? fs.readdirSync(base, { withFileTypes: true }).filter(d => d.isDirectory()).map(d => d.name) : [];
   const map = {
     'SUL AMÉRICA (PB)': 'PB',
@@ -142,7 +142,7 @@ function report(convenio, clinica, tipo, n) { results.push({ convenio, clinica, 
 
 // ---------- PORTO SEGURO ----------
 {
-  const base = path.join(ROOT, 'Recebimento-PortoSeguro', 'downloads');
+  const base = path.join(ROOT, 'PortoSeguro-Recebimento', 'downloads');
   const map = {
     'PRONTOBABY LTDA': 'PB',
     'IEP INSTITUTO DE ESPECIALIDADES PEDIATRICAS LTDA': 'IEP',
@@ -159,7 +159,7 @@ function report(convenio, clinica, tipo, n) { results.push({ convenio, clinica, 
 
 // ---------- MEDISERVICE ----------
 {
-  const base = path.join(ROOT, 'Recebimento-Mediservice', 'downloads');
+  const base = path.join(ROOT, 'Mediservice-Recebimento', 'downloads');
   const map = {
     'Mediservice (PB)': 'PB',
     'Mediservice (CPL)': 'CPL',

@@ -28,7 +28,7 @@ function copyAllFiles(srcDir, destDir) {
   return count;
 }
 
-const base = path.join(ROOT, 'Recebimento-Assim', 'downloads');
+const base = path.join(ROOT, 'Assim-Recebimento', 'downloads');
 const map = {
   'PRONTOBABY HOSPITAL DA CRIANCA LTDA': 'PB',
   'PRONTOBABY - REMOCAO': 'REM',

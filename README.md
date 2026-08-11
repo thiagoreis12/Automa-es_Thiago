@@ -7,11 +7,11 @@ planilha **Excel**. Todos seguem o mesmo padrão: **credenciais em arquivo local
 
 | Bot | Pasta | Login | Período |
 |-----|-------|-------|---------|
-| Bradesco | `Recebimento-Bradesco` | credencial (automático) | intervalo por **dia** (mês-fechado) |
-| Cassi | `Recebimento-Cassi` | credencial (automático) | intervalo de datas livre |
-| Sulamérica | `Recebimento-Sulamerica` | credencial (automático) | intervalo de datas livre |
-| Mediservice | `Recebimento-Mediservice` | **sessão** (`--login` 1x — tem reCAPTCHA) | mensal `MM/YYYY` |
-| PortoSeguro | `Recebimento-PortoSeguro` | credencial (automático) | mensal `MM/YYYY` |
+| Bradesco | `Bradesco-Recebimento` | credencial (automático) | intervalo por **dia** (mês-fechado) |
+| Cassi | `Cassi-Recebimento` | credencial (automático) | intervalo de datas livre |
+| Sulamérica | `Sulamerica-Recebimento` | credencial (automático) | intervalo de datas livre |
+| Mediservice | `Mediservice-Recebimento` | **sessão** (`--login` 1x — tem reCAPTCHA) | mensal `MM/YYYY` |
+| PortoSeguro | `PortoSeguro-Recebimento` | credencial (automático) | mensal `MM/YYYY` |
 
 ---
 
@@ -25,7 +25,7 @@ planilha **Excel**. Todos seguem o mesmo padrão: **credenciais em arquivo local
 ## Preparação (1ª vez, em CADA pasta de bot)
 
 ```bash
-cd "Recebimento-<Operadora>"
+cd "<Operadora>-Recebimento"
 npm install                        # instala dependências
 npx playwright install chromium    # baixa o navegador (NÃO vem no node_modules)
 

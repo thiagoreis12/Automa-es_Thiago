@@ -54,7 +54,7 @@ function report(convenio, tipo, n) { results.push({ convenio, tipo, n }); }
 
 // ---------- CASSI ----------
 {
-  const base = path.join(ROOT, 'Recebimento-Cassi', 'downloads');
+  const base = path.join(ROOT, 'Cassi-Recebimento', 'downloads');
   const nome = 'CASSI (Santa Casa Ourinhos)';
   let anaN = copyAllFiles(path.join(base, 'Analise', nome), path.join(OUT, 'Cassi', ANA));
   anaN += copyAllFiles(path.join(base, 'Arquivo', nome), path.join(OUT, 'Cassi', ANA));
@@ -64,33 +64,33 @@ function report(convenio, tipo, n) { results.push({ convenio, tipo, n }); }
 
 // ---------- MEDISERVICE ----------
 {
-  const base = path.join(ROOT, 'Recebimento-Mediservice', 'downloads', 'Mediservice (Santa Casa Ourinhos)');
+  const base = path.join(ROOT, 'Mediservice-Recebimento', 'downloads', 'Mediservice (Santa Casa Ourinhos)');
   report('Mediservice', 'Analise', copyAllFiles(path.join(base, 'Analise'), path.join(OUT, 'Mediservice', ANA)));
   report('Mediservice', 'Pagamento', copyAllFiles(path.join(base, 'Pagamento'), path.join(OUT, 'Mediservice', PAG)));
 }
 
 // ---------- HAPVIDA (so pagamento) ----------
 {
-  const base = path.join(ROOT, 'Demonstrativo-Hapvida', 'downloads');
+  const base = path.join(ROOT, 'Hapvida-Demonstrativo', 'downloads');
   report('GNDI-Hapvida', 'Pagamento', copyAllFiles(base, path.join(OUT, 'GNDI-Hapvida', PAG)));
 }
 
 // ---------- UNIMED ----------
 {
-  const base = path.join(ROOT, 'Demonstrativo-Unimed', 'downloads');
+  const base = path.join(ROOT, 'Unimed-Demonstrativo', 'downloads');
   report('Unimed', 'Pagamento', copyFilesByPredicate(base, path.join(OUT, 'Unimed', PAG), (n) => n.includes('_PAG_')));
   report('Unimed', 'Analise', copyFilesByPredicate(base, path.join(OUT, 'Unimed', ANA), (n) => n.includes('_ANA_')));
 }
 
 // ---------- FUNCESP (so pagamento) ----------
 {
-  const base = path.join(ROOT, 'Funcesp_Vivest', 'downloads', 'Pagamento', 'Santa Casa Ourinhos');
+  const base = path.join(ROOT, 'Funcesp-Vivest', 'downloads', 'Pagamento', 'Santa Casa Ourinhos');
   report('Funcesp', 'Pagamento', copyAllFiles(base, path.join(OUT, 'Funcesp', PAG)));
 }
 
 // ---------- BRADESCO (separa Saude x Operadora) ----------
 {
-  const base = path.join(ROOT, 'Recebimento-Bradesco', 'downloads');
+  const base = path.join(ROOT, 'Bradesco-Recebimento', 'downloads');
   const nome = 'Bradesco (Santa Casa Ourinhos)';
 
   // Pagamento: o codigo da operadora ja esta no nome do arquivo (opXXXXXX)
