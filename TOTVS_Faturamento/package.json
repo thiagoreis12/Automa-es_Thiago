@@ -1,0 +1,12 @@
+{
+  "name": "totvs-faturamento",
+  "private": true,
+  "description": "Download dos XMLs de faturamento (portal TOTVS HAT) por período",
+  "scripts": {
+    "start": "node baixarFaturamentoTotvs.js"
+  },
+  "dependencies": {
+    "dotenv": "^17.4.2",
+    "puppeteer": "^24.0.0"
+  }
+}

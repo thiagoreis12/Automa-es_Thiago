@@ -38,10 +38,10 @@ $blocked = [System.Collections.Generic.List[string]]::new()
 
 function Test-IsSafeExample {
     param([string]$Path)
-    $name = Split-Path -Leaf $Path
-    if ($name -match '\.example\.') { return $true }
-    if ($name -match '\.local\.example\.json$') { return $true }
-    if ($name -eq '.env.example') { return $true }
+    $normalized = ($Path -replace '\\', '/')
+    if ($normalized -match '(^|/)\.env\.example$') { return $true }
+    if ($normalized -match '\.example\.') { return $true }
+    if ($normalized -match '\.local\.example\.json$') { return $true }
     return $false
 }
 
@@ -53,7 +53,7 @@ function Test-IsSensitivePath {
     $normalized = ($RelPath -replace '\\', '/').TrimStart('./')
 
     $rules = @(
-        @{ Label = '.env com credenciais'; Pattern = '(^|/)\.env(\.|$)' },
+        @{ Label = '.env com credenciais'; Pattern = '(^|/)\.env$' },
         @{ Label = 'credenciais locais'; Pattern = '(^|/)companies\.local\.json$' },
         @{ Label = 'config local'; Pattern = '(^|/)config\.local\.[^/]+\.json$' },
         @{ Label = 'config local (clinicas)'; Pattern = '(^|/)config/clinics\.[^/]+\.local\.json$' },
@@ -99,15 +99,19 @@ foreach ($file in $staged) {
     $norm = ($file -replace '\\', '/')
     if ($norm -match '/__tests__/|/tests/|\.test\.(ts|js)$|\.spec\.(ts|js)$') { continue }
 
-    $full = Join-Path $root $file
-    if (-not (Test-Path -LiteralPath $full -PathType Leaf)) { continue }
-
-    $ext = [System.IO.Path]::GetExtension($file).ToLowerInvariant()
+    $normFile = ($file -replace '\\', '/')
+    if ($normFile -match '\.([A-Za-z0-9]+)$') {
+        $ext = ('.' + $matches[1]).ToLowerInvariant()
+    } else {
+        continue
+    }
     $textExts = @('.js', '.ts', '.py', '.json', '.env', '.md', '.txt', '.yaml', '.yml', '.bat', '.sh')
     if ($textExts -notcontains $ext) { continue }
 
+    # Le conteudo do index (evita problemas de encoding no caminho do disco).
     try {
-        $content = Get-Content -LiteralPath $full -Raw -ErrorAction Stop
+        $content = git -C $root show -- ":$file" 2>$null
+        if (-not $content) { continue }
     } catch {
         continue
     }

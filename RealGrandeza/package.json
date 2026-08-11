@@ -1,0 +1,13 @@
+{
+  "name": "real-grandeza",
+  "private": true,
+  "description": "Download dos XML de Demonstrativo de Pagamento e Análise de Contas no Portal Real Grandeza (GuiasTISS)",
+  "scripts": {
+    "start": "node baixarDemonstrativo.js"
+  },
+  "dependencies": {
+    "adm-zip": "^0.6.0",
+    "dotenv": "^17.4.2",
+    "puppeteer": "^24.0.0"
+  }
+}

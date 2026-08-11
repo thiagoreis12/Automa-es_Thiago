@@ -1,0 +1,12 @@
+{
+  "name": "integralsaude",
+  "private": true,
+  "description": "Download dos Demonstrativos de Pagamento e Análise de Conta Médica no Portal Integral Saúde",
+  "scripts": {
+    "start": "node baixarDemonstrativosIntegralSaude.js"
+  },
+  "dependencies": {
+    "dotenv": "^17.4.2",
+    "puppeteer": "^24.0.0"
+  }
+}
