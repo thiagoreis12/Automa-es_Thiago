@@ -46,17 +46,27 @@ const PASTA_SAIDA = process.env.INTEGRALSAUDE_PASTA_SAIDA || path.join(__dirname
 const PASTA_DEBUG = path.join(__dirname, 'debug');
 const HEADLESS = process.env.INTEGRALSAUDE_HEADLESS ? process.env.INTEGRALSAUDE_HEADLESS !== 'false' : true;
 
-const CLINICA = process.env.CLINICA || 'Fibroendoscopia';
+const { createClinicaManager, applyClinicaFromPortal } = require(path.join(__dirname, '..', 'lib', 'clinicaPortal.js'));
+const clinicaManager = createClinicaManager();
+const PORTAL_CLINICA_KEY = 'auto';
+function getClinica() { return clinicaManager.get(); }
+async function detectarClinica(page, portalKey = PORTAL_CLINICA_KEY) {
+  return applyClinicaFromPortal(page, clinicaManager, portalKey);
+}
+
 const CONVENIO = 'Integral Saúde';
 
 // downloads/{Clínica}/{Convênio}/Demonstrativo de Pagamento|Conta Médica/ — mesmo
 // padrão usado em todos os robôs dessa clínica (Petrobras, Assefaz, Caberj, Camperj).
 function pastaDemonstrativo(tipo) {
   const nomeTipo = tipo === 'AnaliseConta' ? 'Demonstrativo de Conta Médica' : 'Demonstrativo de Pagamento';
-  return path.join(PASTA_SAIDA, CLINICA, CONVENIO, nomeTipo);
+  return path.join(PASTA_SAIDA, getClinica(), CONVENIO, nomeTipo);
 }
 
 module.exports = {
+  getClinica,
+  detectarClinica,
+  PORTAL_CLINICA_KEY,
   LOGIN,
   SENHA,
   URL_BASE,

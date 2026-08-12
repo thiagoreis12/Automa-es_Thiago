@@ -1,0 +1,16 @@
+{
+  "name": "silvestre-faturamento",
+  "private": true,
+  "description": "Download dos XMLs de faturamento (portal Silvestre Saúde — Área do Prestador) por período",
+  "scripts": {
+    "start": "node baixarFaturamentoSilvestre.js",
+    "dev": "cross-env SILVESTRE_HEADLESS=false node baixarFaturamentoSilvestre.js"
+  },
+  "dependencies": {
+    "dotenv": "^17.4.2",
+    "playwright": "^1.49.0"
+  },
+  "devDependencies": {
+    "cross-env": "^7.0.3"
+  }
+}

@@ -25,12 +25,13 @@ const puppeteer = require('puppeteer');
 const fs = require('fs');
 const path = require('path');
 const {
+  detectarClinica,
+  getPastaSaida,
   USUARIO,
   SENHA,
   URL_LOGIN,
   PERIODOS_DISPONIVEIS,
   DATA_INICIAL,
-  PASTA_SAIDA,
   PASTA_DEBUG,
   HEADLESS,
 } = require('./config.js');
@@ -420,6 +421,8 @@ async function tentarSessao(pastaDownload, headless) {
   const { browser, page } = await criarBrowser(pastaDownload, headless);
   try {
     await fazerLogin(page);
+        const clinicaInfo = await detectarClinica(page);
+        log(`Pasta clínica: ${clinicaInfo.name} (fonte: ${clinicaInfo.source})`);
     return { browser, page, logado: true };
   } catch (err) {
     log(`  (${headless ? 'headless' : 'minimizado'}) login falhou: ${err.message}`);
@@ -447,20 +450,23 @@ async function abrirSessaoLogada(pastaDownload) {
 }
 
 async function executarAutomacao() {
-  garantirPasta(PASTA_SAIDA);
+  let pastaSaida = getPastaSaida();
+  garantirPasta(pastaSaida);
 
   const dias = calcularPeriodoDias();
   const periodoLabel = `ultimos_${dias}dias`;
 
   let browser;
   try {
-    const sessao = await abrirSessaoLogada(PASTA_SAIDA);
+    const sessao = await abrirSessaoLogada(pastaSaida);
     browser = sessao.browser;
     const page = sessao.page;
+    pastaSaida = getPastaSaida();
+    garantirPasta(pastaSaida);
 
     await abrirDemonstrativoTiss(page);
     await selecionarPeriodoEBuscar(page, dias);
-    await baixarTodosDemonstrativos(page, PASTA_SAIDA, periodoLabel, dias);
+    await baixarTodosDemonstrativos(page, pastaSaida, periodoLabel, dias);
   } finally {
     if (browser) await browser.close().catch(() => {});
   }
@@ -477,7 +483,7 @@ process.on('SIGTERM', () => gracefulShutdown('SIGTERM'));
 
 (async () => {
   log('🚀 Iniciando automação Petrobras — Demonstrativo TISS');
-  log(`📁 Pasta de saída: ${PASTA_SAIDA}`);
+  log(`📁 Pasta de saída: ${getPastaSaida()}`);
   log(`🖥️ Modo: ${HEADLESS ? 'headless (com fallback minimizado)' : 'janela minimizada'}`);
 
   await executarAutomacao();

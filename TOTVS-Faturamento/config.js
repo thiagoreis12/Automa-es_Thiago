@@ -51,16 +51,26 @@ const PASTA_DEBUG = path.join(__dirname, 'debug');
 const PASTA_TEMP_DOWNLOAD = path.join(__dirname, 'temp_download');
 const HEADLESS = process.env.TOTVS_HEADLESS ? process.env.TOTVS_HEADLESS !== 'false' : true;
 
-const CLINICA = process.env.CLINICA || 'Fibroendoscopia';
+const { createClinicaManager, applyClinicaFromPortal } = require(path.join(__dirname, '..', 'lib', 'clinicaPortal.js'));
+const clinicaManager = createClinicaManager();
+const PORTAL_CLINICA_KEY = 'totvs';
+function getClinica() { return clinicaManager.get(); }
+async function detectarClinica(page, portalKey = PORTAL_CLINICA_KEY) {
+  return applyClinicaFromPortal(page, clinicaManager, portalKey);
+}
+
 const CONVENIO = 'Integral Saúde';
 
 // downloads/{Clínica}/{Convênio}/Lotes de Faturamento (XML)/ — mesmo padrão usado em
 // todos os robôs dessa clínica.
 function pastaDemonstrativo() {
-  return path.join(PASTA_SAIDA, CLINICA, CONVENIO, 'Lotes de Faturamento (XML)');
+  return path.join(PASTA_SAIDA, getClinica(), CONVENIO, 'Lotes de Faturamento (XML)');
 }
 
 module.exports = {
+  getClinica,
+  detectarClinica,
+  PORTAL_CLINICA_KEY,
   LOGIN,
   SENHA,
   URL_BASE,

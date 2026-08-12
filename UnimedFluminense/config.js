@@ -50,17 +50,27 @@ const PASTA_BASE = process.env.PASTA_SAIDA || path.join(__dirname, 'downloads');
 const PASTA_DEBUG = path.join(__dirname, 'debug');
 const HEADLESS = process.env.ROBO_HEADLESS ? process.env.ROBO_HEADLESS !== 'false' : true;
 
-const CLINICA = 'Fibroendoscopia';
+const { createClinicaManager, applyClinicaFromPortal } = require(path.join(__dirname, '..', 'lib', 'clinicaPortal.js'));
+const clinicaManager = createClinicaManager();
+const PORTAL_CLINICA_KEY = 'auto';
+function getClinica() { return clinicaManager.get(); }
+async function detectarClinica(page, portalKey = PORTAL_CLINICA_KEY) {
+  return applyClinicaFromPortal(page, clinicaManager, portalKey);
+}
+
 const CONVENIO = 'Unimed Fluminense';
 
 // downloads/{Clínica}/{Convênio}/Demonstrativo de Pagamento|Análise de Conta Médica/
 // — mesmo padrão usado em todos os robôs dessa clínica.
 function pastaDemonstrativo(tipo) {
   const nomeTipo = tipo === 'AnaliseContas' ? 'Demonstrativo de Análise de Conta Médica' : 'Demonstrativo de Pagamento';
-  return path.join(PASTA_BASE, CLINICA, CONVENIO, nomeTipo);
+  return path.join(PASTA_BASE, getClinica(), CONVENIO, nomeTipo);
 }
 
 module.exports = {
+  getClinica,
+  detectarClinica,
+  PORTAL_CLINICA_KEY,
   USUARIO,
   SENHA,
   URL_LOGIN,

@@ -46,17 +46,27 @@ const PASTA_SAIDA = process.env.CABERJ_PASTA_SAIDA || path.join(__dirname, 'down
 const PASTA_DEBUG = path.join(__dirname, 'debug');
 const HEADLESS = process.env.CABERJ_HEADLESS ? process.env.CABERJ_HEADLESS !== 'false' : true;
 
-const CLINICA = process.env.CLINICA || 'Fibroendoscopia';
+const { createClinicaManager, applyClinicaFromPortal } = require(path.join(__dirname, '..', 'lib', 'clinicaPortal.js'));
+const clinicaManager = createClinicaManager();
+const PORTAL_CLINICA_KEY = 'auto';
+function getClinica() { return clinicaManager.get(); }
+async function detectarClinica(page, portalKey = PORTAL_CLINICA_KEY) {
+  return applyClinicaFromPortal(page, clinicaManager, portalKey);
+}
+
 const CONVENIO = 'Caberj';
 
 // downloads/{Clínica}/{Convênio}/Demonstrativo de Pagamento|Conta/ — mesmo padrão
 // usado em todos os robôs dessa clínica (Petrobras, Assefaz, BNDES-FAPES).
 function pastaDemonstrativo(tipo) {
   const nomeTipo = tipo === 'AnaliseConta' ? 'Demonstrativo de Conta' : 'Demonstrativo de Pagamento';
-  return path.join(PASTA_SAIDA, CLINICA, CONVENIO, nomeTipo);
+  return path.join(PASTA_SAIDA, getClinica(), CONVENIO, nomeTipo);
 }
 
 module.exports = {
+  getClinica,
+  detectarClinica,
+  PORTAL_CLINICA_KEY,
   LOGIN,
   SENHA,
   URL_BASE,

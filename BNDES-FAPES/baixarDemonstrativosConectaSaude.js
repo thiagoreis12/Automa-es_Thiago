@@ -23,7 +23,8 @@ const puppeteer = require('puppeteer');
 const fs = require('fs');
 const path = require('path');
 const {
-  URL_BASE,
+  detectarClinica,
+  PORTAL_CLINICA_KEY,  URL_BASE,
   OPERADORAS,
   COMPETENCIAS,
   DATA_INICIAL,
@@ -467,6 +468,8 @@ async function executarAutomacao() {
     const page = sessao.page;
 
     await verificarLogado(page);
+    const clinicaInfo = await detectarClinica(page);
+    log(`Pasta clínica: ${clinicaInfo.name} (fonte: ${clinicaInfo.source})`);
     await baixarDemonstrativosPagamento(page);
     if (!encerrarGraciosamente) await baixarDemonstrativosContas(page);
   } finally {

@@ -33,18 +33,34 @@ const DATA_INICIAL = process.env.PETROBRAS_DATA_INICIAL ? parseData(process.env.
 // downloads/{Clínica}/{Convênio}/Demonstrativo de Pagamento/ — mesmo padrão usado
 // em todos os robôs dessa clínica (Assefaz, BNDES-FAPES, Caberj).
 const PASTA_BASE = process.env.PETROBRAS_PASTA_SAIDA || path.join(__dirname, 'downloads');
-const CLINICA = process.env.CLINICA || 'Fibroendoscopia';
-const PASTA_SAIDA = path.join(PASTA_BASE, CLINICA, 'Petrobras', 'Demonstrativo de Pagamento');
+const { createClinicaManager, applyClinicaFromPortal } = require(path.join(__dirname, '..', 'lib', 'clinicaPortal.js'));
+const clinicaManager = createClinicaManager();
+const PORTAL_CLINICA_KEY = 'auto';
+function getClinica() { return clinicaManager.get(); }
+async function detectarClinica(page, portalKey = PORTAL_CLINICA_KEY) {
+  return applyClinicaFromPortal(page, clinicaManager, portalKey);
+}
+function pastaDemonstrativo() {
+  return path.join(PASTA_BASE, getClinica(), 'Petrobras', 'Demonstrativo de Pagamento');
+}
+function getPastaSaida() {
+  return pastaDemonstrativo();
+}
+
 const PASTA_DEBUG = path.join(__dirname, 'debug');
 const HEADLESS = process.env.PETROBRAS_HEADLESS ? process.env.PETROBRAS_HEADLESS !== 'false' : true;
 
 module.exports = {
+  getClinica,
+  detectarClinica,
+  PORTAL_CLINICA_KEY,
+  pastaDemonstrativo,
+  getPastaSaida,
   USUARIO,
   SENHA,
   URL_LOGIN,
   PERIODOS_DISPONIVEIS,
   DATA_INICIAL,
-  PASTA_SAIDA,
   PASTA_DEBUG,
   HEADLESS,
 };

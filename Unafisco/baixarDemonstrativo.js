@@ -47,7 +47,8 @@ const AdmZip = require('adm-zip');
 const fs = require('fs');
 const path = require('path');
 const {
-  NOME_CONVENIO,
+  detectarClinica,
+  PORTAL_CLINICA_KEY,  NOME_CONVENIO,
   USUARIO,
   SENHA,
   URL_LOGIN,
@@ -767,6 +768,8 @@ async function tentarSessao(pastaDownloadTemp, headless) {
   const { browser, page } = await criarBrowser(pastaDownloadTemp, headless);
   try {
     await fazerLogin(page);
+        const clinicaInfo = await detectarClinica(page);
+        log(`Pasta clínica: ${clinicaInfo.name} (fonte: ${clinicaInfo.source})`);
     return { browser, page, logado: true };
   } catch (err) {
     log(`  (${headless ? 'headless' : 'minimizado'}) login falhou: ${err.message}`);

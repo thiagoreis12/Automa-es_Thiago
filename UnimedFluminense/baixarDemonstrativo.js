@@ -465,6 +465,8 @@ async function tentarSessao(headless) {
   const { browser, page } = await criarBrowser(headless);
   try {
     await fazerLogin(page);
+        const clinicaInfo = await detectarClinica(page);
+        log(`Pasta clínica: ${clinicaInfo.name} (fonte: ${clinicaInfo.source})`);
     return { browser, page, logado: true };
   } catch (err) {
     log(`  (${headless ? 'headless' : 'minimizado'}) login falhou: ${err.message}`);

@@ -58,16 +58,26 @@ const PASTA_BASE = process.env.PASTA_SAIDA || path.join(__dirname, 'downloads');
 const PASTA_DEBUG = path.join(__dirname, 'debug');
 const HEADLESS = process.env.ROBO_HEADLESS ? process.env.ROBO_HEADLESS !== 'false' : true;
 
-const CLINICA = 'Fibroendoscopia';
+const { createClinicaManager, applyClinicaFromPortal } = require(path.join(__dirname, '..', 'lib', 'clinicaPortal.js'));
+const clinicaManager = createClinicaManager();
+const PORTAL_CLINICA_KEY = 'facil';
+function getClinica() { return clinicaManager.get(); }
+async function detectarClinica(page, portalKey = PORTAL_CLINICA_KEY) {
+  return applyClinicaFromPortal(page, clinicaManager, portalKey);
+}
+
 
 // downloads/{Clínica}/{Convênio}/Demonstrativo de Pagamento|Análise de Contas/ —
 // mesmo padrão usado em todos os robôs dessa clínica.
 function pastaDemonstrativo(tipo) {
   const nomeTipo = tipo === 'AnaliseContas' ? 'Demonstrativo de Análise de Contas' : 'Demonstrativo de Pagamento';
-  return path.join(PASTA_BASE, CLINICA, NOME_CONVENIO, nomeTipo);
+  return path.join(PASTA_BASE, getClinica(), NOME_CONVENIO, nomeTipo);
 }
 
 module.exports = {
+  getClinica,
+  detectarClinica,
+  PORTAL_CLINICA_KEY,
   NOME_CONVENIO,
   USUARIO,
   SENHA,
