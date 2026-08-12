@@ -878,18 +878,19 @@ export class TissClient {
     logger.info(`  Pagamento: ${datas.length} data(s) de pagamento: ${datas.map((d) => d.text).join(', ')}`);
 
     // 6) Para cada data: seleciona -> Exibir Demonstrativo -> clique aqui -> download
-    // O select tem id="DataPagamento". Seleciona pelo TEXTO (o value e volatil
-    // entre postbacks -> selecionar por value trava 30s "did not find options").
-    const dataSelector = 'select#DataPagamento, select[name="DataPagamento"]';
     for (const data of datas) {
       try {
-        await iframe
-          .locator(dataSelector)
-          .first()
-          .selectOption({ label: data.text }, { timeout: 8000 })
-          .catch((e) =>
-            logger.warn(`  Pagamento: nao selecionou a data ${data.text} por texto (${(e as Error).message}); seguindo (pode ja estar selecionada)`)
-          );
+        const safeData = data.text.replace(/\//g, '-');
+        const safeOper = operadoraText.replace(/[\\/:*?"<>|]/g, '-').replace(/\s+/g, '_').slice(0, 40);
+        const filename = `pagamento_${safeOper}_${safeData}.xml`;
+        const filepath = path.join(this.getPagamentoDir(), filename);
+        if (existsSync(filepath)) {
+          logger.info(`  ⏭️ Pagamento ${data.text} já baixado (${filename})`);
+          paths.push(filepath);
+          continue;
+        }
+
+        await this.selecionarDataPagamento(data.text);
         await iframe.waitForTimeout(500);
 
         // remove link "clique aqui" antigo para so pegar o desta exibicao
@@ -901,12 +902,16 @@ export class TissClient {
           })
           .catch(() => {});
 
-        const exibiu = await this.clicarPorTexto(['Exibir Demonstrativo', 'Exibir Demonstrativos', 'Exibir', 'Visualizar']);
+        let exibiu = await this.clicarExibirDemonstrativo();
+        if (!exibiu) {
+          await iframe.waitForTimeout(1000);
+          exibiu = await this.clicarExibirDemonstrativo();
+        }
         if (!exibiu) {
           await this.dumpBotoes();
           throw new Error('botao Exibir Demonstrativo nao encontrado');
         }
-        await iframe.waitForTimeout(2000);
+        await iframe.waitForTimeout(3000);
 
         // O link "clique aqui" fica OCULTO (so aparece com relatorioAberto=true).
         // Mais confiavel: chamar a funcao Download() do frame pai direto. Fallback:
@@ -931,11 +936,6 @@ export class TissClient {
           throw new Error(`download nao disparou apos Exibir (${data.text})`);
         }
 
-        const safeData = data.text.replace(/\//g, '-');
-        const safeOper = operadoraText.replace(/[\\/:*?"<>|]/g, '-').replace(/\s+/g, '_').slice(0, 40);
-        // Nome DETERMINISTICO (sem timestamp): re-rodar a mesma competencia sobrescreve, sem duplicata.
-        const filename = `pagamento_${safeOper}_${safeData}.xml`;
-        const filepath = path.join(this.getPagamentoDir(), filename);
         await download.saveAs(filepath);
         logger.info(`  Pagamento XML salvo: ${filename}`);
         paths.push(filepath);
@@ -1147,6 +1147,52 @@ export class TissClient {
     } else if (!selAno) {
       logger.warn(`Pagamento: select de ano nao encontrado para ${ano}`);
     }
+  }
+
+  // Seleciona data no select DataPagamento (Playwright + fallback JS p/ postback ASP.NET)
+  private async selecionarDataPagamento(dataText: string): Promise<void> {
+    const iframe = await this.getIframe();
+    const dataSelector = 'select#DataPagamento, select[name="DataPagamento"]';
+    try {
+      await iframe.locator(dataSelector).first().selectOption({ label: dataText }, { timeout: 8000 });
+      return;
+    } catch (e) {
+      logger.warn(`  Pagamento: selectOption falhou para ${dataText} (${(e as Error).message}); tentando via JS...`);
+    }
+    const ok = await iframe.evaluate((dt) => {
+      const sel = document.querySelector('#DataPagamento, select[name="DataPagamento"]') as HTMLSelectElement | null;
+      if (!sel) return false;
+      for (const opt of Array.from(sel.options)) {
+        if (opt.text.trim() === dt) {
+          sel.value = opt.value;
+          sel.dispatchEvent(new Event('change', { bubbles: true }));
+          return true;
+        }
+      }
+      return false;
+    }, dataText);
+    if (!ok) {
+      throw new Error(`nao foi possivel selecionar a data ${dataText}`);
+    }
+  }
+
+  // Clica em Exibir Demonstrativo — tenta visivel primeiro, depois forca via JS
+  // (o portal ASP.NET as vezes deixa o botao com vis=false apos postback).
+  private async clicarExibirDemonstrativo(): Promise<boolean> {
+    const ok = await this.clicarPorTexto(['Exibir Demonstrativo', 'Exibir Demonstrativos', 'Exibir', 'Visualizar']);
+    if (ok) return true;
+    const iframe = await this.getIframe();
+    return iframe.evaluate(() => {
+      const candidatos = Array.from(document.querySelectorAll('input[type="button"], input[type="submit"], button, a'));
+      for (const el of candidatos) {
+        const val = ((el as HTMLInputElement).value || el.textContent || '').trim();
+        if (/exibir demonstrativo/i.test(val)) {
+          (el as HTMLElement).click();
+          return true;
+        }
+      }
+      return false;
+    });
   }
 
   // Clica no primeiro botao/link/input cujo texto casa (dentro do iframe)

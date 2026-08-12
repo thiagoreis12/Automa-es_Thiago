@@ -79,7 +79,7 @@ const PASTA_DEBUG = path.join(__dirname, 'debug');
 const PASTA_PERFIL = path.join(__dirname, 'perfil-navegador');
 const HEADLESS = process.env.CONECTASAUDE_HEADLESS ? process.env.CONECTASAUDE_HEADLESS !== 'false' : true;
 
-const CLINICA = 'Fibroendoscopia';
+const CLINICA = process.env.CLINICA || 'Fibroendoscopia';
 
 // downloads/{Clínica}/{Operadora}/Demonstrativo de Pagamento|Conta/ — mesmo padrão
 // usado em todos os robôs dessa clínica (Petrobras, Assefaz, Caberj).

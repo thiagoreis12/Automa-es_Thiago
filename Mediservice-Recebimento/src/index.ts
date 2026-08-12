@@ -104,17 +104,18 @@ class MediserviceBot {
       if (campoLogin && company.login && company.password) {
         await page.fill(LOGIN_SEL, company.login).catch(() => {});
         await page.fill(SENHA_SEL, company.password).catch(() => {});
-        logger.info('Usuário e senha pré-preenchidos — falta só o reCAPTCHA + Acessar.');
+        logger.info('Usuário e senha preenchidos. Clicando Acessar...');
+        const botao = page.locator('button:has-text("Acessar")').first();
+        await botao.click({ timeout: 10000 }).catch(() => {});
       } else {
         logger.info('Não deu pra pré-preencher (form mudou ou sem credenciais); faça o login manual completo.');
       }
 
-      logger.info('>>> NA JANELA: confira usuário/senha, RESOLVA O reCAPTCHA e clique Acessar.');
-      logger.info(`    Empresa: ${company.name}. Aguardando ate 8 minutos...`);
+      logger.info(`Aguardando confirmação de login (${company.name})...`);
 
       const inicio = Date.now();
       let logado = false;
-      while (Date.now() - inicio < LOGIN_WAIT_MS) {
+      while (Date.now() - inicio < 60000) {
         if (!page.url().includes('/login')) { logado = true; break; }
         await page.waitForTimeout(LOGIN_POLL_MS);
       }

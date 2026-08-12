@@ -11,7 +11,7 @@ import { PagamentoXlsxExporter } from './services/PagamentoXlsxExporter.js';
 import logger, { logEtapa } from './utils/logger.js';
 
 const TOTAL_ETAPAS = 6;
-import { getCompanyArg, isInteractive } from './utils/cli.js';
+import { getCompanyArg, isInteractive, isPagamentoOnly } from './utils/cli.js';
 import { showCompanyMenu } from './utils/menu.js';
 import { sleep, humanDelay } from './utils/retry.js';
 import { sanitizeForFilename } from './utils/sanitize.js';
@@ -123,6 +123,11 @@ class RecebimentoPortoSeguroBot {
       }
     } catch (error) {
       logger.error(`Erro no Demonstrativo de Pagamento: ${(error as Error).message}`);
+    }
+
+    if (isPagamentoOnly()) {
+      logger.info('Modo --pagamento-only: analise de contas pulada.');
+      return true;
     }
 
     // Navega para Faturamento (Analise de Conta)

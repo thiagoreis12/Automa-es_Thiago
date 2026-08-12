@@ -24,3 +24,8 @@ export function getCompanyArg(): string | null {
 export function isInteractive(): boolean {
   return process.stdin.isTTY === true;
 }
+
+/** Ex.: npm run dev -- --company=gastroimagem --pagamento-only */
+export function isPagamentoOnly(): boolean {
+  return process.argv.slice(2).includes('--pagamento-only');
+}

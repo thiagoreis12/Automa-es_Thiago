@@ -46,7 +46,7 @@ const PASTA_SAIDA = process.env.CABERJ_PASTA_SAIDA || path.join(__dirname, 'down
 const PASTA_DEBUG = path.join(__dirname, 'debug');
 const HEADLESS = process.env.CABERJ_HEADLESS ? process.env.CABERJ_HEADLESS !== 'false' : true;
 
-const CLINICA = 'Fibroendoscopia';
+const CLINICA = process.env.CLINICA || 'Fibroendoscopia';
 const CONVENIO = 'Caberj';
 
 // downloads/{Clínica}/{Convênio}/Demonstrativo de Pagamento|Conta/ — mesmo padrão

@@ -46,7 +46,7 @@ const PASTA_SAIDA = process.env.INTEGRALSAUDE_PASTA_SAIDA || path.join(__dirname
 const PASTA_DEBUG = path.join(__dirname, 'debug');
 const HEADLESS = process.env.INTEGRALSAUDE_HEADLESS ? process.env.INTEGRALSAUDE_HEADLESS !== 'false' : true;
 
-const CLINICA = 'Fibroendoscopia';
+const CLINICA = process.env.CLINICA || 'Fibroendoscopia';
 const CONVENIO = 'Integral Saúde';
 
 // downloads/{Clínica}/{Convênio}/Demonstrativo de Pagamento|Conta Médica/ — mesmo

@@ -58,7 +58,7 @@ const PASTA_BASE = process.env.PASTA_SAIDA || path.join(__dirname, 'downloads');
 const PASTA_DEBUG = path.join(__dirname, 'debug');
 const HEADLESS = process.env.ROBO_HEADLESS ? process.env.ROBO_HEADLESS !== 'false' : true;
 
-const CLINICA = 'Fibroendoscopia';
+const CLINICA = process.env.CLINICA || 'Fibroendoscopia';
 
 // downloads/{Clínica}/{Convênio}/Demonstrativo de Pagamento|Análise de Contas/ —
 // mesmo padrão usado em todos os robôs dessa clínica.

@@ -51,7 +51,7 @@ const PASTA_DEBUG = path.join(__dirname, 'debug');
 const PASTA_TEMP_DOWNLOAD = path.join(__dirname, 'temp_download');
 const HEADLESS = process.env.TOTVS_HEADLESS ? process.env.TOTVS_HEADLESS !== 'false' : true;
 
-const CLINICA = 'Fibroendoscopia';
+const CLINICA = process.env.CLINICA || 'Fibroendoscopia';
 const CONVENIO = 'Integral Saúde';
 
 // downloads/{Clínica}/{Convênio}/Lotes de Faturamento (XML)/ — mesmo padrão usado em
