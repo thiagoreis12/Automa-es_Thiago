@@ -1,7 +1,7 @@
 {
-  "name": "demonstrativo-hapvida",
+  "name": "demonstrativo-hapvida-gndi",
   "private": true,
-  "description": "Download de XMLs de Produção | Demonstrativo no portal Hapvida/GNDI",
+  "description": "Download de XMLs de Produção | Demonstrativo no portal Hapvida/GNDI (portalprestador.gndi.com.br)",
   "scripts": {
     "start": "node baixarDemonstrativoHapvida.js",
     "contar": "node contarProcessos.js",

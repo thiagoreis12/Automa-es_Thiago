@@ -4,6 +4,23 @@ Automação para baixar XMLs de **Produção | Demonstrativo** no [portal do pre
 
 Script **independente** — não altera as automações Amil, Unimed, Bradesco, etc.
 
+Pasta irmã: [`../Hapvida`](../Hapvida) — mesmo robô, mesmo fluxo, apontando pro portal
+próprio Hapvida (`portalprestador.hapvidalabs.net`, sem GNDI). São dois convênios/
+portais diferentes que usam exatamente o mesmo sistema, por isso o script principal é
+idêntico nas duas pastas — só `config.js`/`.env` mudam (URL e credenciais).
+
+## Correção 2026-08-14 (travamento + janela visível)
+
+Vale saber caso o robô trave de novo com `Runtime.callFunctionOn timed out`: causa raiz
+identificada foi a falta de tratamento de diálogos nativos (`alert`/`confirm`) — sem
+isso, um diálogo inesperado trava a aba e qualquer `page.evaluate()` seguinte fica
+pendurado até o timeout padrão do Puppeteer (~3min). Corrigido com
+`page.on('dialog', ...)` em `criarBrowser()` (aceita automaticamente e loga a
+mensagem). Também trocadas as credenciais (login `19403053000181`) e adicionado
+`--window-position=-32000,-32000` no fallback de janela visível, que antes abria na
+tela do usuário em vez de ficar escondida. Testado ao vivo depois da correção: 2
+arquivos de julho/2026 baixados sem falha, idempotência confirmada.
+
 ## Arquivos
 
 | Arquivo | Função |

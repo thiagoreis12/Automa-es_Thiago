@@ -620,12 +620,21 @@ async function criarBrowser() {
         headless: false,
         executablePath,
         defaultViewport: null,
-        args: ['--start-minimized', '--disable-popup-blocking'],
+        args: ['--start-minimized', '--window-position=-32000,-32000', '--disable-popup-blocking'],
       };
 
   const browser = await puppeteer.launch(launchOptions);
   const [page] = await browser.pages();
   await aplicarStealth(page);
+
+  // Diálogos nativos (alert/confirm) travam a aba esperando um clique humano —
+  // sem isso, qualquer page.evaluate() posterior fica pendurado até o
+  // protocolTimeout padrão do Puppeteer (3min), com um erro genérico e
+  // enganoso ("Runtime.callFunctionOn timed out").
+  page.on('dialog', async (dialog) => {
+    log(`💬 Diálogo do navegador detectado (${dialog.type()}): "${dialog.message()}"`);
+    await dialog.accept().catch(() => {});
+  });
 
   await garantirPasta(PASTA_SAIDA);
   const clientDownload = await page.createCDPSession();
