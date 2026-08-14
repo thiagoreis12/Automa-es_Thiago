@@ -37,6 +37,10 @@ export class MediserviceApi {
       logger.debug('Tokens de autenticação configurados na API');
     }
   }
+
+  getApiKey(): string | null {
+    return this.apiKey;
+  }
 }
 
 export const mediserviceApi = new MediserviceApi();

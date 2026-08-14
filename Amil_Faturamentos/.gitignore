@@ -1,0 +1,8 @@
+node_modules/
+.env
+downloads/
+logs/
+state/
+debug/
+*.log
+npm-debug.log*

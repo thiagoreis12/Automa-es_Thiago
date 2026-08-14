@@ -2,6 +2,8 @@ import type { Page, Frame } from 'playwright';
 import AdmZip from 'adm-zip';
 import { logger } from '@utils/logger';
 import { sanitizeForFilename } from '@utils/sanitize';
+import { decryptMediserviceAES, parseMediserviceKeyResponse } from './MediserviceCrypto.js';
+import { mediserviceApi } from './MediserviceApi.js';
 import * as fs from 'fs';
 import * as path from 'path';
 
@@ -22,6 +24,13 @@ export interface PagamentoHTMLEntry {
   numeroGuia?: string;
 }
 
+interface PagamentoApiResponse {
+  StatusCode?: number;
+  Data?: { Zipbase64?: string } | string;
+  Message?: string;
+  EncryptedData?: boolean;
+}
+
 /**
  * Serviço para download de Demonstrativo de Contas XML
  */
@@ -30,6 +39,282 @@ export class DemonstrativoService {
 
   constructor(page: Page) {
     this.page = page;
+  }
+
+  /** Converte mm/aaaa para o intervalo DD/MM/YYYY esperado pela API Angular. */
+  private periodoToPagamentoDates(periodo: string): { dtInicial: string; dtFinal: string } {
+    const [mes, ano] = periodo.split('/');
+    const month = mes.padStart(2, '0');
+    const lastDay = new Date(Number(ano), Number(month), 0).getDate();
+    return {
+      dtInicial: `01/${month}/${ano}`,
+      dtFinal: `${String(lastDay).padStart(2, '0')}/${month}/${ano}`,
+    };
+  }
+
+  /** Aguarda o token OAuth do modulo Angular (localStorage privateStorage). */
+  private async waitForPrivateToken(timeoutMs = 20000): Promise<boolean> {
+    const start = Date.now();
+    while (Date.now() - start < timeoutMs) {
+      const status = await this.page.evaluate(() => {
+        try {
+          const raw = localStorage.getItem('privateStorage');
+          if (!raw) return { ok: false, expired: false };
+          const data = JSON.parse(raw) as { accessToken?: string; url?: string; expiresIn?: string };
+          if (!data.accessToken || !data.url) return { ok: false, expired: false };
+          const expired = new Date().getTime() > new Date(new Date(data.expiresIn!).getTime()).getTime() - 60000;
+          return { ok: !expired, expired };
+        } catch {
+          return { ok: false, expired: false };
+        }
+      });
+      if (status.ok) return true;
+      if (status.expired) {
+        logger.warn('Token OAuth do Pagamento expirado — sessão precisa ser renovada (npm run dev -- --login --company=...)');
+        return false;
+      }
+      await this.page.waitForTimeout(500);
+    }
+    return false;
+  }
+
+  /** Aguarda o spinner Angular sumir antes de clicar nos botoes. */
+  private async waitForLoaderHidden(timeoutMs = 20000): Promise<void> {
+    await this.page
+      .locator('.app-loader')
+      .first()
+      .waitFor({ state: 'hidden', timeout: timeoutMs })
+      .catch(() => {});
+  }
+
+  /** Salva ZIP base64 da API e extrai XML(s) para a pasta de pagamento. */
+  private savePagamentoZipBase64(
+    zipBase64: string,
+    periodo: string,
+    nomeEmpresa: string
+  ): DownloadResult {
+    const nomeEmpresaSafe = sanitizeForFilename(nomeEmpresa);
+    const downloadDir = path.join(process.cwd(), 'downloads', nomeEmpresaSafe, 'Pagamento');
+    if (!fs.existsSync(downloadDir)) {
+      fs.mkdirSync(downloadDir, { recursive: true });
+    }
+
+    const [mes, ano] = periodo.split('/');
+    const zipPath = path.join(downloadDir, `Pagamento_${nomeEmpresaSafe}_${mes}_${ano}.zip`);
+    fs.writeFileSync(zipPath, Buffer.from(zipBase64, 'base64'));
+    logger.info(`ZIP de pagamento salvo (API base64): ${zipPath}`);
+
+    const downloadedFiles: string[] = [];
+    try {
+      const zip = new AdmZip(zipPath);
+      const xmlEntries = zip.getEntries().filter((e) => /\.xml$/i.test(e.entryName));
+      xmlEntries.forEach((entry, i) => {
+        const suffix = xmlEntries.length > 1 ? `_${i + 1}` : '';
+        const xmlName = `Pagamento_conta_${nomeEmpresaSafe}_${mes}_${ano}${suffix}.xml`;
+        const xmlPath = path.join(downloadDir, xmlName);
+        fs.writeFileSync(xmlPath, entry.getData());
+        downloadedFiles.push(xmlPath);
+        logger.info(`XML de pagamento extraído: ${xmlPath}`);
+      });
+    } catch (zipErr) {
+      logger.warn(`Falha ao extrair ZIP de pagamento: ${zipErr instanceof Error ? zipErr.message : zipErr}`);
+    } finally {
+      try {
+        fs.unlinkSync(zipPath);
+      } catch {
+        /* mantém se falhar */
+      }
+    }
+
+    if (downloadedFiles.length === 0) {
+      return { success: false, error: 'ZIP de pagamento sem XML dentro' };
+    }
+
+    logger.info(`Pagamento: ${downloadedFiles.length} XML extraído(s)`);
+    return { success: true, filePath: downloadedFiles.join(', ') };
+  }
+
+  /**
+   * Chama a API REST do portal e descriptografa a resposta (EncryptedData).
+   */
+  private async fetchPagamentoXmlViaBrowser(
+    dtInicial: string,
+    dtFinal: string,
+    versaoXml = '4.03.00'
+  ): Promise<PagamentoApiResponse | null> {
+    const storageCreds = await this.page.evaluate(() => {
+      try {
+        const raw = localStorage.getItem('privateStorage');
+        if (!raw) return null;
+        const storage = JSON.parse(raw) as { accessToken?: string; url?: string; apiKey?: string };
+        if (!storage.accessToken || !storage.url) return null;
+        return { accessToken: storage.accessToken, url: storage.url, apiKey: storage.apiKey };
+      } catch {
+        return null;
+      }
+    });
+    if (!storageCreds) return null;
+
+    const creds = {
+      ...storageCreds,
+      apiKey: storageCreds.apiKey || mediserviceApi.getApiKey() || undefined,
+    };
+
+    const apiUrl = `${creds.url}/MediServiceWSCredenciado/api/v1/extrato/demonstrativo_pagamento/xml/encrypted`;
+    const keyUrl = `${creds.url}/institucional/WSInstitucional/api/v1/img/svg`;
+    const body = { Versao_Xml: versaoXml, Dt_Inicial: dtInicial, Dt_Final: dtFinal };
+    const headers: Record<string, string> = {
+      'Content-Type': 'application/json',
+      Accept: 'application/json',
+      Authorization: `Bearer ${creds.accessToken}`,
+      Origin: 'https://www.mediservice.com.br',
+      Referer: 'https://www.mediservice.com.br/',
+    };
+    if (creds.apiKey) headers['x-api-key'] = creds.apiKey;
+
+    try {
+      const ctx = this.page.context();
+      const keyResp = await ctx.request.get(keyUrl, { headers });
+      const keyStr = parseMediserviceKeyResponse(await keyResp.text());
+
+      const resp = await ctx.request.post(apiUrl, { headers, data: body });
+      const json = (await resp.json()) as PagamentoApiResponse;
+      return this.decryptPagamentoApiResponse(json, keyStr);
+    } catch (reqErr) {
+      logger.warn(`API pagamento via context.request falhou: ${reqErr instanceof Error ? reqErr.message : reqErr}`);
+      return null;
+    }
+  }
+
+  private decryptPagamentoApiResponse(json: PagamentoApiResponse, keyStr: string): PagamentoApiResponse {
+    if (!json.EncryptedData && typeof json.Data !== 'string') return json;
+
+    let data: { Zipbase64?: string } | undefined;
+    if (typeof json.Data === 'string' && json.Data.length > 0) {
+      try {
+        const decrypted = decryptMediserviceAES(json.Data, keyStr);
+        data = JSON.parse(decrypted) as { Zipbase64?: string };
+        logger.debug(`Pagamento Data descriptografado — Zipbase64=${!!data?.Zipbase64}`);
+      } catch (err) {
+        logger.warn(`Falha ao descriptografar Data pagamento: ${err instanceof Error ? err.message : err}`);
+      }
+    }
+    if (!data?.Zipbase64 && typeof json.Message === 'string' && json.Message.length > 0) {
+      try {
+        const decryptedMsg = decryptMediserviceAES(json.Message, keyStr);
+        logger.debug(`Pagamento Message descriptografado: ${decryptedMsg.slice(0, 120)}`);
+        try {
+          data = JSON.parse(decryptedMsg) as { Zipbase64?: string };
+        } catch {
+          /* Message e texto, nao JSON */
+        }
+      } catch {
+        /* ignore */
+      }
+    }
+    return { StatusCode: json.StatusCode, Data: data };
+  }
+
+  private extractZipBase64(data: unknown): string | undefined {
+    if (!data || typeof data !== 'object') return undefined;
+    const d = data as Record<string, unknown>;
+    if (typeof d.Zipbase64 === 'string') return d.Zipbase64;
+    if (d.Data && typeof d.Data === 'object') {
+      return (d.Data as { Zipbase64?: string }).Zipbase64;
+    }
+    return undefined;
+  }
+
+  /** Fluxo alternativo: Consultar → modal → Arquivo XML (quando Gerar direto falha). */
+  private async tryPagamentoViaConsultarModal(): Promise<string | null> {
+    const consultar = this.page.locator('button:has-text("Consultar")').first();
+    if (!(await consultar.count())) return null;
+
+    logger.info('Tentando pagamento via Consultar → modal → Arquivo XML...');
+    await consultar.click({ force: true });
+    await this.waitForLoaderHidden(30000);
+    await this.page.waitForTimeout(2000);
+
+    const semDados = this.page.getByText('Não existe demonstrativo de pagamento', { exact: false });
+    if (await semDados.count()) {
+      logger.info('Consultar: portal indica ausência de demonstrativo no período');
+      return null;
+    }
+
+    const arquivoXml = this.page.locator('button:has-text("Arquivo XML")').first();
+    if (!(await arquivoXml.isVisible().catch(() => false))) {
+      logger.info('Consultar: modal sem botão Arquivo XML');
+      return null;
+    }
+
+    await this.setupPagamentoZipCapture();
+    await arquivoXml.click({ force: true });
+    return this.awaitPagamentoZipCapture();
+  }
+  private async setupPagamentoZipCapture(timeoutMs = 45000): Promise<void> {
+    await this.page.evaluate(({ timeout }) => {
+      const w = window as Window & {
+        __pagamentoZipResolve?: (v: string | null) => void;
+        __pagamentoZipPromise?: Promise<string | null>;
+      };
+      const origCreateObjectURL = URL.createObjectURL.bind(URL);
+      URL.createObjectURL = function (blob: Blob) {
+        const url = origCreateObjectURL(blob);
+        if (blob && blob.size > 50 && w.__pagamentoZipResolve) {
+          const reader = new FileReader();
+          reader.onloadend = () => {
+            URL.createObjectURL = origCreateObjectURL;
+            const result = reader.result as string | null;
+            const b64 = result?.includes(',') ? result.split(',')[1]! : null;
+            w.__pagamentoZipResolve?.(b64);
+            w.__pagamentoZipResolve = undefined;
+          };
+          reader.readAsDataURL(blob);
+        }
+        return url;
+      };
+      w.__pagamentoZipPromise = new Promise<string | null>((resolve) => {
+        w.__pagamentoZipResolve = resolve;
+        setTimeout(() => resolve(null), timeout);
+      });
+    }, { timeout: timeoutMs });
+  }
+
+  private async awaitPagamentoZipCapture(): Promise<string | null> {
+    return this.page.evaluate(async () => {
+      const w = window as Window & { __pagamentoZipPromise?: Promise<string | null> };
+      if (!w.__pagamentoZipPromise) return null;
+      return w.__pagamentoZipPromise;
+    });
+  }
+
+  private processPagamentoApiResponse(
+    json: PagamentoApiResponse | null,
+    periodo: string,
+    nomeEmpresa: string
+  ): DownloadResult | null {
+    if (!json) return null;
+
+    const zipBase64 = this.extractZipBase64(json.Data);
+    if (zipBase64) {
+      return this.savePagamentoZipBase64(zipBase64, periodo, nomeEmpresa);
+    }
+
+    if (json.EncryptedData || (json.StatusCode === 500 && typeof json.Data === 'string')) {
+      logger.debug('API pagamento retornou payload criptografado — tentando descriptografia');
+      return null;
+    }
+
+    if (json.StatusCode && json.StatusCode !== 200) {
+      if (json.EncryptedData || typeof json.Data === 'string') {
+        return null;
+      }
+      const msg = json.Message && json.Message.length < 200 ? json.Message : 'sem dados no período';
+      logger.info(`API pagamento retornou StatusCode=${json.StatusCode} — ${msg}`);
+      return { success: true, filePath: '', noFiles: true };
+    }
+
+    return null;
   }
 
   /**
@@ -234,7 +519,7 @@ export class DemonstrativoService {
           const download = await downloadPromise;
 
           // Subpasta por empresa: downloads/{empresa}/Analise/ — isola os XMLs
-          // (e o Excel gerado ao lado) de cada CNPJ quando varias empresas rodam
+          // de cada CNPJ quando varias empresas rodam
           // no mesmo dia. Sanitiza o nome pois pode conter "/" e espacos, que
           // quebrariam o path.join com ENOENT.
           const nomeEmpresaSafe = sanitizeForFilename(nomeEmpresa);
@@ -274,20 +559,16 @@ export class DemonstrativoService {
   /**
    * Gera Demonstrativo de Pagamento XML.
    *
-   * O portal modernizou este modulo: nao e mais o iframe ASP legado, e sim um
-   * formulario Angular nativo (TISS 4.03). Fluxo: preencher periodo (mm/aaaa),
-   * marcar o radio 4.03.00 e clicar "Gerar Arquivo XML", que dispara o download
-   * de um ZIP contendo o(s) XML(s). O ZIP e extraido e removido, mantendo o XML.
+   * O portal modernizou este modulo: formulario Angular nativo (TISS 4.03).
+   * O botao "Gerar Arquivo XML" NAO dispara download nativo do browser — a API
+   * POST .../demonstrativo_pagamento/xml retorna JSON com Zipbase64, que o Angular
+   * converte em blob. Capturamos a resposta da API (ou chamamos fetch direto).
    */
   async gerarDemonstrativoPagamentoXML(periodo: string, _cnpj: string, nomeEmpresa: string, _versaoTiss: 'TISS401' | 'TISS402' = 'TISS402'): Promise<DownloadResult> {
     try {
       logger.info(`Gerando demonstrativo de pagamento - Período: ${periodo}`);
       const page = this.page;
 
-      // Aguarda o formulario Angular renderizar (campo de periodo com placeholder
-      // mm/aaaa). Se NAO renderizar, isto NAO e "sem dados" — e sessao morta /
-      // instabilidade. Retorna renderFailed (antes estourava um timeout cru que
-      // o chamador nao distinguia de erro de rede).
       const campoPagamento = await page
         .waitForSelector('input[placeholder="mm/aaaa"]', { timeout: 20000 })
         .catch(() => null);
@@ -296,24 +577,32 @@ export class DemonstrativoService {
         return { success: false, error: 'PAGAMENTO_FORM_NAO_RENDERIZOU', renderFailed: true };
       }
 
-      // 1. Preenche o periodo com eventos que o Angular reconhece
-      const periodoOk = await page.evaluate((val) => {
-        const inp = document.querySelector('input[placeholder="mm/aaaa"]') as HTMLInputElement | null;
-        if (!inp) return false;
-        const setter = Object.getOwnPropertyDescriptor(window.HTMLInputElement.prototype, 'value')!.set!;
-        setter.call(inp, val);
-        inp.dispatchEvent(new Event('input', { bubbles: true }));
-        inp.dispatchEvent(new Event('change', { bubbles: true }));
-        inp.dispatchEvent(new Event('blur', { bubbles: true }));
-        return true;
-      }, periodo);
-      if (periodoOk) {
-        logger.info(`Período preenchido: ${periodo}`);
-      } else {
-        logger.warn('Campo de período (mm/aaaa) não encontrado');
+      const aceitarCookies = page.locator('button:has-text("Aceitar cookies")').first();
+      if (await aceitarCookies.isVisible({ timeout: 3000 }).catch(() => false)) {
+        await aceitarCookies.click();
+        await page.waitForTimeout(500);
       }
 
-      // 2. Marca a versao TISS 4.03.00 (radio por value, o id e dinamico)
+      const tokenOk = await this.waitForPrivateToken();
+      if (!tokenOk) {
+        logger.error('Token OAuth expirado/ausente — re-login necessário antes de baixar pagamento');
+        return { success: false, error: 'PAGAMENTO_TOKEN_EXPIRADO', renderFailed: true };
+      }
+
+      const campoPeriodo = page.locator('input[placeholder="mm/aaaa"]').first();
+      await campoPeriodo.click();
+      await campoPeriodo.fill('');
+      await campoPeriodo.pressSequentially(periodo, { delay: 80 });
+      await campoPeriodo.press('Tab');
+      await page.waitForTimeout(500);
+
+      const periodoLido = await campoPeriodo.inputValue().catch(() => '');
+      if (periodoLido.includes(periodo.split('/')[0]) && periodoLido.includes(periodo.split('/')[1])) {
+        logger.info(`Período preenchido: ${periodoLido}`);
+      } else {
+        logger.warn(`Campo período pode não ter sido preenchido corretamente (lido: "${periodoLido}")`);
+      }
+
       const radio = page.locator('input[type="radio"][value="4.03.00"]');
       if (await radio.count()) {
         await radio.first().check().catch(() => {});
@@ -321,64 +610,42 @@ export class DemonstrativoService {
       }
 
       await page.waitForTimeout(1000);
+      await this.waitForLoaderHidden();
 
-      // 3. Clica "Gerar Arquivo XML" (direto, sem "Consultar" - este abre um modal)
-      //    e captura o download do ZIP.
+      const { dtInicial, dtFinal } = this.periodoToPagamentoDates(periodo);
+      logger.info(`Intervalo API pagamento: ${dtInicial} a ${dtFinal}`);
+
       const gerar = page.locator('button:has-text("Gerar Arquivo XML")').first();
       if (!(await gerar.isEnabled().catch(() => false))) {
         logger.info('Botão "Gerar Arquivo XML" desabilitado - provável ausência de dados no período');
         return { success: true, filePath: '', noFiles: true };
       }
 
-      const downloadPromise = page.waitForEvent('download', { timeout: 30000 }).catch(() => null);
-      await gerar.click();
-      logger.info('Botão "Gerar Arquivo XML" clicado');
-      const download = await downloadPromise;
+      await this.setupPagamentoZipCapture();
+      await gerar.click({ force: true });
+      logger.info('Botão "Gerar Arquivo XML" clicado — aguardando ZIP...');
 
-      if (!download) {
-        logger.info('Nenhum download gerado - sem dados de pagamento no período');
-        return { success: true, filePath: '', noFiles: true };
+      const zipFromBlob = await this.awaitPagamentoZipCapture();
+      if (zipFromBlob) {
+        logger.info('ZIP capturado via blob do portal');
+        return this.savePagamentoZipBase64(zipFromBlob, periodo, nomeEmpresa);
       }
 
-      // 4. Salva o ZIP e extrai o(s) XML
-      // Subpasta por empresa: downloads/{empresa}/Pagamento/ — mesmo isolamento
-      // por CNPJ da analise. Sanitiza o nome (pode conter "/" e espacos).
-      const nomeEmpresaSafe = sanitizeForFilename(nomeEmpresa);
-      const downloadDir = path.join(process.cwd(), 'downloads', nomeEmpresaSafe, 'Pagamento');
-      if (!fs.existsSync(downloadDir)) {
-        fs.mkdirSync(downloadDir, { recursive: true });
+      await this.waitForLoaderHidden(5000);
+      const jsonDirect = await this.fetchPagamentoXmlViaBrowser(dtInicial, dtFinal);
+      const fromDirect = this.processPagamentoApiResponse(jsonDirect, periodo, nomeEmpresa);
+      if (fromDirect?.filePath) return fromDirect;
+
+      const zipFromConsultar = await this.tryPagamentoViaConsultarModal();
+      if (zipFromConsultar) {
+        logger.info('ZIP capturado via Consultar → modal');
+        return this.savePagamentoZipBase64(zipFromConsultar, periodo, nomeEmpresa);
       }
 
-      const [mes, ano] = periodo.split('/');
-      const zipPath = path.join(downloadDir, `Pagamento_${nomeEmpresaSafe}_${mes}_${ano}.zip`);
-      await download.saveAs(zipPath);
-      logger.info(`ZIP de pagamento salvo: ${zipPath}`);
+      if (fromDirect?.noFiles) return fromDirect;
 
-      const downloadedFiles: string[] = [];
-      try {
-        const zip = new AdmZip(zipPath);
-        const xmlEntries = zip.getEntries().filter((e) => /\.xml$/i.test(e.entryName));
-        xmlEntries.forEach((entry, i) => {
-          const suffix = xmlEntries.length > 1 ? `_${i + 1}` : '';
-          const xmlName = `Pagamento_conta_${nomeEmpresaSafe}_${mes}_${ano}${suffix}.xml`;
-          const xmlPath = path.join(downloadDir, xmlName);
-          fs.writeFileSync(xmlPath, entry.getData());
-          downloadedFiles.push(xmlPath);
-          logger.info(`XML de pagamento extraído: ${xmlPath}`);
-        });
-      } catch (zipErr) {
-        logger.warn(`Falha ao extrair ZIP de pagamento: ${zipErr instanceof Error ? zipErr.message : zipErr}`);
-      } finally {
-        try { fs.unlinkSync(zipPath); } catch { /* mantém se falhar */ }
-      }
-
-      if (downloadedFiles.length === 0) {
-        return { success: false, error: 'ZIP de pagamento sem XML dentro' };
-      }
-
-      logger.info(`Pagamento: ${downloadedFiles.length} XML extraído(s)`);
-      return { success: true, filePath: downloadedFiles.join(', ') };
-
+      logger.info('Nenhum ZIP retornado — sem dados de pagamento no período');
+      return { success: true, filePath: '', noFiles: true };
     } catch (error) {
       const errorMsg = error instanceof Error ? error.message : String(error);
       logger.error(`Erro ao gerar demonstrativo de pagamento: ${errorMsg}`);

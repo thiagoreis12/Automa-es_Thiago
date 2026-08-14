@@ -5,12 +5,11 @@ import { config } from '@config/index';
 import { getConfiguredCompanies, type Company, loadCompanies } from '@config/companies';
 import { logger, logHeader, logSection, logSuccess, showSeparator, logEtapa } from '@utils/logger';
 
-const TOTAL_ETAPAS = 4;
+const TOTAL_ETAPAS = 3;
 import { browserManager } from '@browser/BrowserManager';
 import { showCompanyMenu, parseCliArgs } from '@utils/menu';
 import { DashboardPage } from '@pages/DashboardPage';
 import { DemonstrativoService } from '@services/DemonstrativoService';
-import { xmlToExcelService } from '@services/XmlToExcelService';
 
 const HOME_URL = 'https://www.mediservice.com.br/wps/portal/mediservice/mediservice/arealogada/credenciado/home';
 const LOGIN_WAIT_MS = 8 * 60 * 1000; // tempo p/ login manual no modo --login
@@ -203,7 +202,7 @@ class MediserviceBot {
     }
   }
 
-  /** Baixa Analise + Pagamento e gera o Excel (assume ja autenticado). */
+  /** Baixa Analise + Pagamento (assume ja autenticado). */
   private async baixarDemonstrativos(company: Company): Promise<ProcessResult> {
     let hasFiles = false;
     let fileCount = 0;
@@ -215,7 +214,7 @@ class MediserviceBot {
     logger.info(`Períodos: ${periodos.join(', ')}`);
 
     try {
-      // Varre MES A MES: cada competencia faz Analise + Pagamento + Excel.
+      // Varre MES A MES: cada competencia faz Analise + Pagamento.
       // Cada competencia e isolada num try/catch: um mes com problema (ex.: sem
       // dados) NAO aborta os demais.
       for (const periodo of periodos) {
@@ -233,11 +232,10 @@ class MediserviceBot {
         logger.info(`Gerando demonstrativo de análise - Período: ${periodo}`);
         const resultAnalise = await this.demonstrativoService!.gerarDemonstrativoXML(periodo, company.cnpj, company.name, 'TISS402');
 
-        let xmlFilesAnalise: string[] = [];
         if (resultAnalise.success && resultAnalise.filePath) {
           logSuccess(`Download Análise OK: ${resultAnalise.filePath}`);
-          xmlFilesAnalise = resultAnalise.filePath.split(', ').map((f) => f.trim());
           hasFiles = true;
+          const xmlFilesAnalise = resultAnalise.filePath.split(', ').map((f) => f.trim());
           fileCount += xmlFilesAnalise.length;
         } else if (resultAnalise.success && resultAnalise.noFiles) {
           logger.info(`Análise ${periodo}: sem movimento (form abriu, Qtde=0)`);
@@ -262,9 +260,6 @@ class MediserviceBot {
           hasFiles = true;
           const xmlFilesPagamento = resultPagamento.filePath.split(', ').map((f) => f.trim());
           fileCount += xmlFilesPagamento.length;
-          for (const xmlFile of xmlFilesPagamento) {
-            xmlToExcelService.parsePagamentoXml(xmlFile);
-          }
         } else if (resultPagamento.success && resultPagamento.noFiles) {
           logger.info(`Pagamento ${periodo}: sem movimento (form abriu, sem download)`);
         } else if (resultPagamento.renderFailed) {
@@ -273,33 +268,8 @@ class MediserviceBot {
         } else {
           logger.warn(`Falha no download de pagamento: ${resultPagamento.error}`);
         }
-
-        // 3. Gera Excel a partir dos XMLs de analise (com data de pagamento casada)
-        if (xmlFilesAnalise.length > 0) {
-          logEtapa(4, TOTAL_ETAPAS, `Excel ${periodo} — ${company.name}`);
-          try {
-            let totalRowsAll = 0;
-            for (const xmlFile of xmlFilesAnalise) {
-              const rows = xmlToExcelService.parseXmlFile(xmlFile);
-              if (rows.length === 0) continue;
-              const excelDir = xmlFile.replace(/[^/\\]+$/, '');
-              const excelName = xmlFile.replace(/.*[/\\]/, '').replace('.xml', '.xlsx');
-              const excelPath = `${excelDir}${excelName}`;
-              await xmlToExcelService.exportToExcel(rows, excelPath);
-              logSuccess(`Excel gerado: ${excelPath}`);
-              totalRowsAll += rows.length;
-            }
-            logger.info('─'.repeat(50));
-            logger.info(`Total registros no Excel (${periodo}): ${totalRowsAll}`);
-          } catch (excelError) {
-            logger.warn(`Erro ao gerar Excel: ${excelError instanceof Error ? excelError.message : excelError}`);
-          }
-        }
         } catch (periodoError) {
           logger.error(`Competência ${periodo} falhou (seguindo p/ próxima): ${periodoError instanceof Error ? periodoError.message : periodoError}`);
-        } finally {
-          // Limpa o mapa de pagamento por competencia (nao vaza data entre meses)
-          xmlToExcelService.clearPagamentoMap();
         }
       }
 

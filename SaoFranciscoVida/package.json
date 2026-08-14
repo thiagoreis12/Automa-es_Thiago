@@ -1,0 +1,13 @@
+{
+  "name": "saofranciscovida",
+  "private": true,
+  "description": "Download dos Demonstrativos de Pagamento e de Analise de Contas no Portal Sao Francisco Vida",
+  "scripts": {
+    "start": "node baixarDemonstrativosSaoFranciscoVida.js"
+  },
+  "dependencies": {
+    "adm-zip": "^0.5.16",
+    "dotenv": "^17.4.2",
+    "puppeteer": "^24.0.0"
+  }
+}

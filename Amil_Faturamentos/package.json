@@ -1,0 +1,19 @@
+{
+  "name": "amil-faturamentos",
+  "version": "1.0.0",
+  "description": "Automação para baixar os demonstrativos de Faturamento (Confirmada/Pendente/Cancelada) do portal credenciado Amil.",
+  "main": "src/index.js",
+  "private": true,
+  "scripts": {
+    "start": "node src/index.js",
+    "dev": "cross-env WINDOW_MODE=visible node src/index.js",
+    "postinstall": "playwright install chromium"
+  },
+  "dependencies": {
+    "dotenv": "^16.4.5",
+    "playwright": "^1.47.0"
+  },
+  "devDependencies": {
+    "cross-env": "^7.0.3"
+  }
+}

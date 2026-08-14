@@ -120,26 +120,62 @@ describe('DemonstrativoService', () => {
   });
 
   describe('gerarDemonstrativoPagamentoXML', () => {
-    // Novo fluxo (portal modernizado): form Angular nativo TISS 4.03 ->
-    // preenche periodo (mm/aaaa), marca radio 4.03, clica "Gerar Arquivo XML"
-    // e captura o download (ZIP). Sem iframe ASP legado.
+    // Portal Angular: API POST retorna JSON com Zipbase64 (nao download nativo).
 
-    function mockPagamentoPage(botaoHabilitado: boolean): Page {
+    function mockPagamentoPage(botaoHabilitado: boolean, apiResponse: { StatusCode: number; Data?: { Zipbase64?: string } } | null = null): Page {
+      const loaderLocator = {
+        first: () => ({
+          waitFor: vi.fn().mockResolvedValue(undefined),
+        }),
+      };
       return {
-        // Handle truthy = o form Angular (campo mm/aaaa) renderizou. Os testes
-        // deste bloco exercitam os ramos de "sem dados" (botao desabilitado /
-        // sem download), que so fazem sentido com o form JA renderizado.
         waitForSelector: vi.fn().mockResolvedValue({}),
         waitForTimeout: vi.fn().mockResolvedValue(undefined),
-        evaluate: vi.fn().mockResolvedValue(true),
+        evaluate: vi.fn().mockImplementation((fn: unknown) => {
+          const src = String(fn);
+          if (src.includes('expiresIn') || src.includes('privateStorage')) {
+            return Promise.resolve({ ok: true, expired: false });
+          }
+          if (src.includes('__pagamentoZipPromise')) {
+            return Promise.resolve(null);
+          }
+          if (src.includes('createObjectURL') || src.includes('__pagamentoZipResolve')) {
+            return Promise.resolve(undefined);
+          }
+          if (src.includes('accessToken') && src.includes('return null')) {
+            return Promise.resolve(null);
+          }
+          if (src.includes('fetch')) {
+            return Promise.resolve(apiResponse);
+          }
+          return Promise.resolve(true);
+        }),
         locator: vi.fn().mockImplementation((sel: string) => {
           if (sel.includes('radio')) {
             return { count: vi.fn().mockResolvedValue(1), first: () => ({ check: vi.fn().mockResolvedValue(undefined) }) };
           }
-          // botao "Gerar Arquivo XML"
-          return { first: () => ({ isEnabled: vi.fn().mockResolvedValue(botaoHabilitado), click: vi.fn().mockResolvedValue(undefined) }) };
+          if (sel.includes('app-loader')) {
+            return loaderLocator;
+          }
+          return {
+            first: () => ({
+              isEnabled: vi.fn().mockResolvedValue(botaoHabilitado),
+              click: vi.fn().mockResolvedValue(undefined),
+            }),
+          };
         }),
-        waitForEvent: vi.fn().mockResolvedValue(null),
+        waitForResponse: vi.fn().mockImplementation(() =>
+          Promise.resolve(
+            apiResponse
+              ? { json: vi.fn().mockResolvedValue(apiResponse) }
+              : null
+          )
+        ),
+        context: vi.fn().mockReturnValue({
+          request: {
+            post: vi.fn().mockResolvedValue({ json: vi.fn().mockResolvedValue(apiResponse) }),
+          },
+        }),
       } as unknown as Page;
     }
 
@@ -154,9 +190,19 @@ describe('DemonstrativoService', () => {
       expect(result.noFiles).toBe(true);
     });
 
-    it('retorna noFiles quando o clique nao dispara download', async () => {
-      // botao habilitado, mas waitForEvent('download') resolve null (sem dados)
-      const page = mockPagamentoPage(true);
+    it('retorna noFiles quando a API nao retorna ZIP', async () => {
+      const page = mockPagamentoPage(true, null);
+      const { DemonstrativoService } = await import('../DemonstrativoService.js');
+      const service = new DemonstrativoService(page);
+
+      const result = await service.gerarDemonstrativoPagamentoXML('01/2025', '12345678000199', 'Test', 'TISS402');
+
+      expect(result.success).toBe(true);
+      expect(result.noFiles).toBe(true);
+    });
+
+    it('retorna noFiles quando API retorna StatusCode diferente de 200', async () => {
+      const page = mockPagamentoPage(true, { StatusCode: 404 });
       const { DemonstrativoService } = await import('../DemonstrativoService.js');
       const service = new DemonstrativoService(page);
 

@@ -1,0 +1,14 @@
+{
+  "name": "demonstrativo-hapvida-proprio",
+  "private": true,
+  "description": "Download de XMLs de Produção | Demonstrativo no portal próprio Hapvida (portalprestador.hapvidalabs.net, sem GNDI)",
+  "scripts": {
+    "start": "node baixarDemonstrativoHapvida.js",
+    "contar": "node contarProcessos.js",
+    "verificar": "node verificarDownloads.js"
+  },
+  "dependencies": {
+    "dotenv": "^17.4.2",
+    "puppeteer": "^24.0.0"
+  }
+}

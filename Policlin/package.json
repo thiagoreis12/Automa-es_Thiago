@@ -1,0 +1,12 @@
+{
+  "name": "policlin",
+  "private": true,
+  "description": "Download dos Demonstrativos de Analise de Contas e de Pagamento no Portal Policlin (TISS)",
+  "scripts": {
+    "start": "node baixarDemonstrativosPoliclin.js"
+  },
+  "dependencies": {
+    "dotenv": "^17.4.2",
+    "puppeteer": "^24.0.0"
+  }
+}

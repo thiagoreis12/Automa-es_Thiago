@@ -1,0 +1,7 @@
+node_modules/
+downloads/
+downloads_temp/
+debug/
+.env
+*.log
+log_*.txt

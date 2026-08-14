@@ -67,16 +67,6 @@ vi.mock('@services/DemonstrativoService', () => ({
   }))
 }));
 
-vi.mock('@services/XmlToExcelService', () => ({
-  xmlToExcelService: {
-    parsePagamentoXml: vi.fn(),
-    parseXmlFile: vi.fn().mockReturnValue([]),
-    exportToExcel: vi.fn().mockResolvedValue('/path/to/excel.xlsx'),
-    addPagamentoEntries: vi.fn(),
-    clearPagamentoMap: vi.fn()
-  }
-}));
-
 describe('index (MediserviceBot)', () => {
   beforeEach(() => {
     vi.clearAllMocks();
