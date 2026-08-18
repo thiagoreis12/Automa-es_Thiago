@@ -4,10 +4,15 @@ Bot que baixa os XML TISS dos demonstrativos de **Análise de Conta** (TISS 4.02
 e de **Pagamento** (TISS 4.03) do portal **Mediservice (Credenciado)** por período
 e gera uma planilha Excel. Credenciais em arquivo local (sem Admin API, sem banco).
 
-> **Login via sessão (reCAPTCHA):** o portal usa reCAPTCHA no login, então **não
-> há login automático**. Você roda uma vez o modo `--login` (janela visível), faz
-> o login manual, e a sessão fica salva em `.session.{id}.json`. As execuções
-> normais **reutilizam essa sessão** (headless, sem captcha) até ela expirar.
+> **Login via sessão:** o portal pode ou não exibir reCAPTCHA dependendo da conta —
+> confirmado ao vivo que a INEP **não tem captcha**, então o login automático
+> (`src/scripts/autoLogin.ts`, preenche usuário/senha e clica "Acessar" sozinho,
+> janela visível só pra gerar a sessão) funciona direto:
+> `npx tsx src/scripts/autoLogin.ts <id-da-empresa>`. Se uma conta específica
+> exigir reCAPTCHA, o autoLogin falha ("provável rejeição do reCAPTCHA
+> invisível") e aí sim é preciso o modo manual `--login` abaixo. De qualquer
+> forma a sessão fica salva em `.session.{id}.json` e as execuções normais
+> **reutilizam essa sessão** (headless) até ela expirar.
 
 ## Requisitos
 
@@ -62,20 +67,30 @@ cp companies.local.example.json companies.local.json
 ```
 
 - É um **array** — um objeto por empresa.
-- `login` + `password`: usados só no login manual (modo `--login`). `cnpj`: só dígitos.
+- `login` + `password`: usados no login (automático via `autoLogin.ts` ou manual via `--login`). `cnpj`: só dígitos.
 - `id`: opcional (derivado do nome se ausente); usado em `--company=` e no nome da sessão (`.session.{id}.json`).
 
 ## Uso
 
 ### 1. Login (uma vez por empresa, até a sessão expirar)
 
-Abre uma janela visível para você fazer o login manual (usuário, senha,
-reCAPTCHA). A sessão é salva em `.session.{id}.json`.
+**Automático (tenta primeiro)** — preenche usuário/senha e envia sozinho, sem
+precisar de interação:
+
+```bash
+npx tsx src/scripts/autoLogin.ts core     # login de uma empresa
+npx tsx src/scripts/autoLogin.ts          # login de todas as empresas configuradas
+```
+
+**Manual (só se a conta exigir reCAPTCHA)** — abre uma janela visível para você
+fazer o login manual (usuário, senha, reCAPTCHA):
 
 ```bash
 npm run dev -- --login --company=core   # login de uma empresa
 npm run dev -- --login --all            # login de todas
 ```
+
+Nos dois casos a sessão é salva em `.session.{id}.json`.
 
 ### 2. Execução normal (reusa a sessão, headless)
 
