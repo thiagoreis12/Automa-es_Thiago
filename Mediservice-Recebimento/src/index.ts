@@ -19,18 +19,20 @@ interface ProcessResult {
   success: boolean;
   hasFiles: boolean;
   fileCount: number;
-  // Sessao morta/inexistente detectada -> o run() dispara o login assistido
-  // (janela visivel, login humano) e re-tenta UMA vez.
+  // Sessao morta/inexistente detectada -> o run() dispara o login automatico
+  // (headless) e re-tenta UMA vez.
   needsLogin?: boolean;
 }
 
 /**
  * Robo de Automacao Mediservice-Recebimento - Credenciados.
  *
- * Login: o portal usa reCAPTCHA (invisivel) no login, entao NAO ha login
- * automatico. O operador roda uma vez `--login` (janela visivel), faz o login
- * manual e a SESSAO e salva em `.session.{id}.json`. As execucoes normais
- * reutilizam essa sessao (headless) e pulam o login ate ela expirar.
+ * Login: quando a sessao esta ausente/expirada, tenta logar sozinho (headless,
+ * preenche usuario+senha e clica Acessar) — funciona pra contas sem reCAPTCHA
+ * (confirmado pra INEP). Se a conta exigir reCAPTCHA, esse login automatico
+ * falha e e preciso rodar `--login` uma vez (janela visivel, humano resolve o
+ * captcha). Nos dois casos a SESSAO e salva em `.session.{id}.json` e as
+ * execucoes normais reutilizam essa sessao (headless) ate ela expirar.
  */
 class MediserviceBot {
   private page: Page | null = null;
@@ -84,19 +86,20 @@ class MediserviceBot {
   }
 
   // ─────────────────────────────────────────────────────────────────────────
-  //  MODO --login: login manual assistido, salva a sessao
+  //  MODO --login: login assistido (visivel) OU automatico (headless, sem
+  //  captcha) — salva a sessao nos dois casos.
   // ─────────────────────────────────────────────────────────────────────────
-  async loginCompany(company: Company): Promise<boolean> {
-    logSection(`Login assistido: ${company.name}`);
+  async loginCompany(company: Company, headless = false): Promise<boolean> {
+    logSection(`Login ${headless ? 'automático' : 'assistido'}: ${company.name}`);
     try {
-      const page = await browserManager.initialize({ headless: false });
+      const page = await browserManager.initialize({ headless });
       await page.goto(config.urls.login, { waitUntil: 'domcontentloaded', timeout: 60000 });
 
-      // PRE-PREENCHE usuario e senha (das credenciais locais) para o operador
-      // so precisar do reCAPTCHA + Acessar. NAO resolve o captcha (bypass de
-      // bot-detection e proibido): o reCAPTCHA continua 100% humano. Se o form
-      // mudou e os campos nao aparecem, segue pro login 100% manual (nao quebra).
-      // Os valores NUNCA sao logados.
+      // PRE-PREENCHE usuario e senha (das credenciais locais). Quando a conta
+      // NAO tem reCAPTCHA (confirmado pra INEP), isso ja e suficiente pra logar
+      // sozinho — nao ha bypass de bot-detection, so nao aparece desafio pra
+      // resolver. Se o form mudou e os campos nao aparecem, segue pro login
+      // manual (headless=false). Os valores NUNCA sao logados.
       const LOGIN_SEL = 'input[formcontrolname="dsLogin"]';
       const SENHA_SEL = 'input[formcontrolname="dsSenha"]';
       const campoLogin = await page.waitForSelector(LOGIN_SEL, { timeout: 20000 }).catch(() => null);
@@ -351,20 +354,24 @@ class MediserviceBot {
         await browserManager.close();
 
         // AUTO-LOGIN: se a sessao esta morta/inexistente, dispara o login
-        // assistido AUTOMATICAMENTE e re-tenta UMA vez — em vez de so mandar o
-        // usuario rodar --login. O loginCompany PRE-PREENCHE usuario+senha, mas
-        // o reCAPTCHA continua 100% humano (nao ha bypass de bot-detection): a
-        // janela abre e o operador so resolve o captcha + Acessar. Retry unico
-        // (sem loop): se apos o login ainda falhar, e problema real (nao sessao).
+        // AUTOMATICO (headless) e re-tenta UMA vez — em vez de so mandar o
+        // usuario rodar --login. Funciona sozinho pra contas sem reCAPTCHA
+        // (confirmado pra INEP); se a conta exigir captcha, o login falha aqui
+        // e ai sim e preciso rodar --login manualmente (janela visivel) pra
+        // essa empresa. Retry unico (sem loop): se apos o login ainda falhar,
+        // e problema real (nao sessao).
         if (result.needsLogin) {
-          logSection(`${company.name}: sessão morta — abrindo login assistido automaticamente`);
-          const logou = await this.loginCompany(company);
+          logSection(`${company.name}: sessão morta — tentando login automático (headless)`);
+          const logou = await this.loginCompany(company, true);
           if (logou) {
             logger.info(`${company.name}: sessão renovada — re-tentando o download...`);
             result = await this.processCompany(company);
             await browserManager.close();
           } else {
-            logger.error(`${company.name}: login assistido não concluído (timeout/cancelado). Pulando empresa.`);
+            logger.error(
+              `${company.name}: login automático não concluído (provável reCAPTCHA nessa conta). ` +
+                `Rode manualmente: npm run dev -- --login --company=${company.id}`
+            );
           }
         }
 
