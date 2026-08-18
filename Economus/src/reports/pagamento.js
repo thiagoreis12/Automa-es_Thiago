@@ -1,0 +1,93 @@
+const fs = require('fs');
+const path = require('path');
+const config = require('../../config/config');
+const logger = require('../utils/logger');
+const dateUtils = require('../core/dateUtils');
+const downloadUtils = require('../core/downloadUtils');
+const select2 = require('../core/select2');
+const monthPicker = require('../core/monthPicker');
+const protocoloUtils = require('../core/protocoloUtils');
+const selectors = require('../selectors/demonstrativos.selectors');
+
+const DEMONSTRATIVO_LABEL = 'Demonstrativo de Pagamento';
+
+function pagamentoFilename(mesAno) {
+  return `Pagamento_${mesAno.replace('/', '-')}.xml`;
+}
+
+// Baixa o Demonstrativo de Pagamento (por competência) de TODAS as operadoras do dropdown,
+// para o período configurado. Retorna { [operadoraText]: Set<protocolo> } coletado dos XMLs
+// baixados, para alimentar o Demonstrativo de Análise de Conta em seguida.
+async function run(page, context) {
+  logger.info('=== Demonstrativo de Pagamento ===');
+  await page.goto(config.urls.pagamento, { waitUntil: 'domcontentloaded' });
+  await page.waitForTimeout(1500);
+
+  const operadoras = await select2.listOperadoras(page, selectors);
+  logger.info(`Operadoras encontradas: ${operadoras.map((o) => o.text).join(', ')}`);
+
+  const protocolosPorOperadora = {};
+
+  for (const operadora of operadoras) {
+    protocolosPorOperadora[operadora.text] = new Set();
+    await processOperadora(page, context, operadora, protocolosPorOperadora[operadora.text]);
+  }
+
+  logger.success('[Pagamento] Concluído para todas as operadoras.');
+  return protocolosPorOperadora;
+}
+
+async function processOperadora(page, context, operadora, protocoloSet) {
+  logger.info(`[Pagamento] Operadora: ${operadora.text}`);
+
+  const meses = dateUtils.listMonthsInRange(config.dateRange);
+  const destDir = config.demonstrativoDir(operadora.shortName, DEMONSTRATIVO_LABEL);
+
+  for (const mesAno of meses) {
+    const destPath = path.join(destDir, pagamentoFilename(mesAno));
+
+    if (fs.existsSync(destPath)) {
+      logger.info(`[Pagamento] ${operadora.text} - ${mesAno}: já baixado, reaproveitando arquivo.`);
+      protocoloUtils.extractProtocolos(destPath).forEach((p) => protocoloSet.add(p));
+      continue;
+    }
+
+    await baixarMes(page, context, operadora, mesAno, destDir, protocoloSet);
+  }
+}
+
+async function baixarMes(page, context, operadora, mesAno, destDir, protocoloSet) {
+  const [mm, yyyy] = mesAno.split('/').map(Number);
+
+  logger.info(`[Pagamento] ${operadora.text} - ${mesAno}: selecionando operadora e competência...`);
+
+  await page.goto(config.urls.pagamento, { waitUntil: 'domcontentloaded' });
+  await page.waitForTimeout(1000);
+  await select2.selectOperadora(page, selectors, operadora.text);
+  await page.locator(selectors.competenciaTabLink).click();
+  await page.waitForTimeout(400);
+  await monthPicker.pickCompetencia(page, selectors, mm, yyyy);
+
+  const filename = pagamentoFilename(mesAno);
+
+  try {
+    const savedPath = await downloadUtils.clickAndDownload({
+      page,
+      context,
+      clickSelector: selectors.baixarXmlButton,
+      destDir,
+      filename,
+      timeoutMs: config.timeouts.download,
+    });
+
+    const protocolos = protocoloUtils.extractProtocolos(savedPath);
+    protocolos.forEach((p) => protocoloSet.add(p));
+    logger.success(
+      `[Pagamento] ${operadora.text} - ${mesAno}: baixado (protocolo(s): ${protocolos.join(', ') || 'nenhum'}).`
+    );
+  } catch (err) {
+    logger.warn(`[Pagamento] ${operadora.text} - ${mesAno}: ${err.message}`);
+  }
+}
+
+module.exports = { run };

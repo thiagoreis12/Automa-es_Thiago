@@ -6,6 +6,10 @@ async function dismissCookieBanner(page) {
   try {
     const button = page.locator(selectors.cookieAcceptButton);
     await button.waitFor({ state: 'visible', timeout: 8000 });
+    // Espera a página assentar antes de clicar — clicar rápido demais no "Aceitar
+    // todos" parece disparar detecção anti-bot do portal (a aba fecha sozinha).
+    await page.waitForLoadState('load').catch(() => {});
+    await page.waitForTimeout(2000);
     await button.click();
     logger.info('Banner de cookies aceito.');
   } catch {
@@ -22,6 +26,20 @@ async function dismissWalkthrough(page) {
   } catch {
     logger.info('Tour de apresentação não apareceu (ok).');
   }
+}
+
+// O site às vezes abre uma aba "isca" que ele mesmo fecha logo depois (comportamento
+// anti-bot) — se isso acontecer bem na hora do clique em aceitar cookies, a `page`
+// que estávamos usando morre e qualquer ação seguinte falha sem motivo aparente.
+// Se a página atual fechou, pega a aba mais recente ainda aberta no mesmo contexto.
+async function garantirPaginaAberta(context, page) {
+  if (!page.isClosed()) return page;
+  logger.warn('Aba atual fechou sozinha (provável aba isca do portal) — trocando para a aba restante...');
+  const paginas = context.pages().filter((p) => !p.isClosed());
+  if (paginas.length === 0) {
+    throw new Error('Todas as abas do navegador fecharam — não há página para continuar o login.');
+  }
+  return paginas[paginas.length - 1];
 }
 
 async function aceitarComunicadoSeNecessario(page) {
@@ -57,11 +75,18 @@ async function aceitarComunicadoSeNecessario(page) {
   }
 }
 
-async function garantirHomeComSisAmil(page) {
+async function garantirHomeComSisAmil(context, page) {
   if (!page.url().includes('/home')) {
     await page.goto(config.urls.home, { waitUntil: 'domcontentloaded' });
     await page.waitForTimeout(1500);
   }
+
+  // Mesma cautela do banner de cookies: espera a página assentar antes de clicar
+  // nos popups genéricos (Continuar/Fechar/OK/Entendi) — clicar rápido demais
+  // parece disparar a detecção anti-bot do portal (a aba fecha sozinha).
+  await page.waitForLoadState('load').catch(() => {});
+  await page.waitForTimeout(2000);
+  page = await garantirPaginaAberta(context, page);
 
   await page.evaluate(() => {
     for (const el of document.querySelectorAll('button, a')) {
@@ -76,6 +101,7 @@ async function garantirHomeComSisAmil(page) {
     }
   });
   await page.waitForTimeout(800);
+  page = await garantirPaginaAberta(context, page);
 
   let hasSis = await page.locator(selectors.acessarSisAmilButton).isVisible().catch(() => false);
   if (!hasSis) {
@@ -85,6 +111,19 @@ async function garantirHomeComSisAmil(page) {
   }
 
   if (!hasSis) {
+    try {
+      const path = require('path');
+      const fs = require('fs');
+      const pastaDebug = path.join(__dirname, '..', '..', 'debug');
+      if (!fs.existsSync(pastaDebug)) fs.mkdirSync(pastaDebug, { recursive: true });
+      const marca = Date.now();
+      await page.screenshot({ path: path.join(pastaDebug, `sem_sisamil_${marca}.png`), fullPage: true }).catch(() => {});
+      const texto = await page.locator('body').innerText().catch(() => '');
+      fs.writeFileSync(path.join(pastaDebug, `sem_sisamil_${marca}.json`), JSON.stringify({ url: page.url(), texto: texto.slice(0, 2000) }, null, 2));
+      logger.warn(`Debug salvo em debug/sem_sisamil_${marca}.png/.json`);
+    } catch (_) {
+      /* ignore */
+    }
     throw new Error('Botão Acessar SisAmil não encontrado após login');
   }
 }
@@ -130,10 +169,23 @@ async function login(context, page) {
   await page.locator(selectors.usernameInput).first().waitFor({ state: 'visible', timeout: 20000 });
 
   await dismissCookieBanner(page);
+  page = await garantirPaginaAberta(context, page);
+
+  const aindaTemLogin = await page
+    .locator(selectors.usernameInput)
+    .first()
+    .isVisible({ timeout: 5000 })
+    .catch(() => false);
+  if (!aindaTemLogin) {
+    logger.warn('Formulário de login sumiu após trocar de aba — recarregando...');
+    await page.goto(config.auth.url, { waitUntil: 'domcontentloaded' });
+    await page.locator(selectors.usernameInput).first().waitFor({ state: 'visible', timeout: 20000 });
+  }
 
   // O tour cobre a página de login (inclusive o botão Entrar) e precisa ser fechado
   // ANTES de preencher/enviar o formulário.
   await dismissWalkthrough(page);
+  page = await garantirPaginaAberta(context, page);
 
   logger.info('Preenchendo usuário e senha...');
   const userInput = page.locator(selectors.usernameInput).first();
@@ -148,13 +200,19 @@ async function login(context, page) {
   await passInput.blur().catch(() => {});
   await page.locator(selectors.submitButton).first().click({ force: true });
 
-  await page.waitForLoadState('networkidle').catch(() => {});
+  // 'networkidle' é uma armadilha nesse portal Angular: a rede nunca fica realmente
+  // parada (telemetria/polling contínuo), então essa espera trava até o timeout
+  // máximo em vez de detectar que o login já foi enviado. Espera algo concreto: a
+  // URL sair de /login (mesmo problema já documentado no Amil_Faturamentos).
+  await page.waitForURL((url) => !/\/login/i.test(url.pathname || url.toString()), { timeout: 90000 }).catch(() => {});
+  await page.waitForTimeout(1500);
 
   await dismissWalkthrough(page);
   await aceitarComunicadoSeNecessario(page);
-  await garantirHomeComSisAmil(page);
+  await garantirHomeComSisAmil(context, page);
 
   logger.info('Abrindo SisAmil em nova aba...');
+  await page.waitForTimeout(2000);
   const popupPromise = context.waitForEvent('page', { timeout: 45000 }).catch(() => null);
   await page.locator(selectors.acessarSisAmilButton).first().click({ force: true });
 

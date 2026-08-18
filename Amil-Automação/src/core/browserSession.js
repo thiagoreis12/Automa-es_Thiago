@@ -64,18 +64,45 @@ async function isPortalBlocked(page) {
     return true;
   }
 
-  const hasLoginForm = await page
+  let hasLoginForm = await page
     .locator('#login-usuario, input[formcontrolname="username"]')
     .first()
     .isVisible({ timeout: 8000 })
     .catch(() => false);
+
+  if (!hasLoginForm) {
+    // Pode ser só o banner de cookies (OneTrust) cobrindo o formulário — não é
+    // bloqueio de verdade. Espera a página assentar antes de clicar (clicar rápido
+    // demais no "Aceitar todos" parece disparar detecção anti-bot do portal).
+    const bannerVisivel = await page
+      .locator('#onetrust-accept-btn-handler')
+      .isVisible({ timeout: 3000 })
+      .catch(() => false);
+    if (bannerVisivel) {
+      await page.waitForLoadState('load').catch(() => {});
+      await page.waitForTimeout(2000);
+      await page
+        .locator('#onetrust-accept-btn-handler')
+        .click({ timeout: 4000 })
+        .catch(() => {});
+      hasLoginForm = await page
+        .locator('#login-usuario, input[formcontrolname="username"]')
+        .first()
+        .isVisible({ timeout: 5000 })
+        .catch(() => false);
+    }
+  }
 
   return !hasLoginForm;
 }
 
 async function probePortalAccess(page) {
   await page.goto(config.auth.url, { waitUntil: 'domcontentloaded' });
-  await page.waitForTimeout(1500);
+  // Dá tempo real da página carregar antes de julgar "bloqueado" — decidir cedo
+  // demais fazia fechar o navegador e trocar de modo sem a página nem ter
+  // terminado de carregar (visto ao vivo: parecia "fechar" mas era só impaciência).
+  await page.waitForLoadState('load').catch(() => {});
+  await page.waitForTimeout(2000);
   const blocked = await isPortalBlocked(page);
   return !blocked;
 }

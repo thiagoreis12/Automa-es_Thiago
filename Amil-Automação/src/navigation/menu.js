@@ -42,7 +42,7 @@ async function openReport(sisAmilPage, reportLinkSelector) {
     }
     el.click();
   });
-  await sisAmilPage.waitForTimeout(2500);
+  await sisAmilPage.waitForTimeout(2000);
 }
 
 module.exports = { openReport };

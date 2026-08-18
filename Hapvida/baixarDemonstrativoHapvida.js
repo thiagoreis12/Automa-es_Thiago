@@ -41,6 +41,13 @@ function sleep(ms) {
   return new Promise((resolve) => setTimeout(resolve, ms));
 }
 
+function comTimeout(promise, ms, mensagem) {
+  return Promise.race([
+    promise,
+    new Promise((_, reject) => setTimeout(() => reject(new Error(mensagem || `Timeout após ${ms}ms`)), ms)),
+  ]);
+}
+
 function log(msg) {
   const hora = new Date().toLocaleTimeString('pt-BR');
   const linha = `[${hora}] ${msg}`;
@@ -117,7 +124,7 @@ async function aplicarStealth(page) {
 }
 
 async function evaluateHelper(page, fn, ...args) {
-  return page.evaluate(fn, ...args);
+  return comTimeout(page.evaluate(fn, ...args), 20000, 'Timeout em page.evaluate() (possível diálogo/travamento).');
 }
 
 async function acharTodosClicaveisPorPathData(page, trechoDoD) {
@@ -456,34 +463,117 @@ async function abrirNotificacoesEBaixar(page, pastaDownload) {
   const arquivosAntes = listarArquivosNaPasta(pastaDownload);
 
   for (let tentativa = 1; tentativa <= 25; tentativa++) {
-    const sino = await page.$('[aria-label="Abrir menu de notificações"]');
+    let sino;
+    try {
+      sino = await comTimeout(
+        page.$('[aria-label="Abrir menu de notificações"]'),
+        15000,
+        'Timeout localizando o sino de notificações.'
+      );
+    } catch (err) {
+      log(`⚠️ ${err.message} (tentativa ${tentativa}/25)`);
+      await sleep(2000);
+      continue;
+    }
     if (!sino) {
       await sleep(2000);
       continue;
     }
 
-    await sino.click();
-    await sleep(1500);
+    try {
+      await comTimeout(sino.click(), 15000, 'Timeout clicando no sino de notificações.');
+      await sleep(1500);
 
-    const clicouDownload = await evaluateHelper(page, () => {
-      const downloadEls = [...document.querySelectorAll('span')].filter(
-        (s) => s.textContent.trim() === '(Download)'
-      );
-      if (downloadEls.length === 0) return false;
-      downloadEls[0].click();
-      return true;
-    });
+      // O botão "(Download)" gera um blob: URL (React/shadcn) — a interceptação de
+      // download do CDP (Browser.setDownloadBehavior) é instável com blobs (o download
+      // é reportado "cancelado" quase sempre, confirmado ao vivo). Em vez de depender do
+      // download do navegador, sobrescrevemos URL.createObjectURL para capturar o Blob
+      // e ler o conteúdo direto via JS, sem passar pelo mecanismo de download do Chrome.
+      await evaluateHelper(page, () => {
+        if (window.__blobHookInstalado) return;
+        window.__blobHookInstalado = true;
+        window.__capturedBlob = null;
+        const original = URL.createObjectURL.bind(URL);
+        URL.createObjectURL = (blob) => {
+          if (blob instanceof Blob) {
+            blob
+              .text()
+              .then((text) => {
+                window.__capturedBlob = { text, type: blob.type, size: blob.size, ts: Date.now() };
+              })
+              .catch(() => {});
+          }
+          return original(blob);
+        };
+      });
 
-    if (!clicouDownload) {
-      await sino.click().catch(() => {});
-      await sleep(3000);
+      const clicouDownload = await evaluateHelper(page, () => {
+        const candidatos = [...document.querySelectorAll('a, span, button, div')].filter((s) => {
+          const t = (s.textContent || '').trim();
+          return /download/i.test(t) && t.length < 40;
+        });
+        // Prefer o elemento mais "folha" (sem filhos que também batem), pra clicar no link real e não num container.
+        const downloadEls = candidatos.filter(
+          (el) => !candidatos.some((outro) => outro !== el && el.contains(outro))
+        );
+        if (downloadEls.length === 0) return false;
+        const alvo = downloadEls[0];
+        const clicavel = alvo.closest('a, button') || alvo;
+        clicavel.click();
+        return true;
+      });
+
+      if (clicouDownload) {
+        const blobCapturado = await (async () => {
+          const inicio = Date.now();
+          while (Date.now() - inicio < 15000) {
+            const b = await evaluateHelper(page, () => window.__capturedBlob).catch(() => null);
+            if (b) {
+              await evaluateHelper(page, () => {
+                window.__capturedBlob = null;
+              }).catch(() => {});
+              return b;
+            }
+            await sleep(500);
+          }
+          return null;
+        })();
+        if (blobCapturado && blobCapturado.text) {
+          garantirPasta(pastaDownload);
+          const nomeTemp = `blob_${Date.now()}.xml`;
+          const caminhoTemp = path.join(pastaDownload, nomeTemp);
+          fs.writeFileSync(caminhoTemp, blobCapturado.text, 'utf8');
+          log(`✅ Blob capturado e salvo diretamente (${blobCapturado.size} bytes).`);
+          const sinoFechar = await comTimeout(
+            page.$('[aria-label="Abrir menu de notificações"]'),
+            15000,
+            'Timeout localizando o sino (fechar pós-blob).'
+          ).catch(() => null);
+          if (sinoFechar) await comTimeout(sinoFechar.click(), 15000, 'Timeout fechando o sino (pós-blob).').catch(() => {});
+          return { nome: nomeTemp, caminho: caminhoTemp };
+        }
+        log('⚠️ Clique no Download não gerou blob capturável — seguindo fluxo normal (CDP).');
+      }
+
+      if (!clicouDownload) {
+        await comTimeout(sino.click(), 15000, 'Timeout fechando o sino.').catch(() => {});
+        await sleep(3000);
+        continue;
+      }
+    } catch (err) {
+      log(`⚠️ ${err.message} (tentativa ${tentativa}/25)`);
+      await sleep(2000);
       continue;
     }
 
     const baixado = await aguardarNovoDownload(pastaDownload, arquivosAntes, 90000);
-    const sinoDeNovo = await page.$('[aria-label="Abrir menu de notificações"]');
+    const sinoDeNovo = await comTimeout(
+      page.$('[aria-label="Abrir menu de notificações"]'),
+      15000,
+      'Timeout localizando o sino (pós-download).'
+    ).catch(() => null);
     if (sinoDeNovo) {
-      await sinoDeNovo.click().catch(() => {});
+      await comTimeout(sinoDeNovo.click(), 15000, 'Timeout fechando o sino (pós-download).').catch(() => {});
       await sleep(500);
     }
     if (baixado) return baixado;
@@ -491,6 +581,21 @@ async function abrirNotificacoesEBaixar(page, pastaDownload) {
   }
 
   log('⚠️ Nenhum link "(Download)" nas notificações após várias tentativas.');
+  try {
+    const pastaDebug = path.join(__dirname, 'debug');
+    if (!fs.existsSync(pastaDebug)) fs.mkdirSync(pastaDebug, { recursive: true });
+    const marca = Date.now();
+    await page.screenshot({ path: path.join(pastaDebug, `sem_download_${marca}.png`), fullPage: true }).catch(() => {});
+    const html = await page.evaluate(() => {
+      const sino = document.querySelector('[aria-label="Abrir menu de notificações"]');
+      const painel = sino ? sino.closest('header, div, nav')?.parentElement?.outerHTML?.slice(0, 3000) : null;
+      return { temSino: !!sino, notificacoesTexto: document.body.innerText.slice(0, 2000) };
+    }).catch((e) => ({ erro: e.message }));
+    fs.writeFileSync(path.join(pastaDebug, `sem_download_${marca}.json`), JSON.stringify(html, null, 2));
+    log(`🩺 Debug salvo em debug/sem_download_${marca}.png/.json`);
+  } catch (err) {
+    log(`⚠️ Falha ao salvar debug: ${err.message}`);
+  }
   return null;
 }
 
@@ -592,7 +697,35 @@ async function processarMes(page, mes, pastaDownload) {
         log(`🔁 Retentativa ${tentativa}/3 — linha ${i + 1} (${mes.label}) ...`);
         await recuperarTelaBusca(page);
       }
-      sucesso = await processarLinha(page, mes, pastaDownload, i, totalLinhas);
+      try {
+        sucesso = await comTimeout(
+          processarLinha(page, mes, pastaDownload, i, totalLinhas),
+          120000,
+          'Timeout geral processando a linha (trava não coberta pelos timeouts internos).'
+        );
+      } catch (err) {
+        log(`⚠️ ${err.message}`);
+        try {
+          const pastaDebug = path.join(__dirname, 'debug');
+          if (!fs.existsSync(pastaDebug)) fs.mkdirSync(pastaDebug, { recursive: true });
+          const marca = Date.now();
+          await page.screenshot({ path: path.join(pastaDebug, `timeout_${marca}.png`), fullPage: true }).catch(() => {});
+          const estado = await Promise.race([
+            page.evaluate(() => ({
+              url: location.href,
+              temSino: !!document.querySelector('[aria-label="Abrir menu de notificações"]'),
+              overlayVisivel: !!document.querySelector('[class*="overlay" i], [class*="backdrop" i], [role="dialog"]'),
+              texto: document.body.innerText.slice(0, 1500),
+            })),
+            sleep(5000).then(() => ({ erro: 'evaluate travado ao capturar estado' })),
+          ]).catch((e) => ({ erro: e.message }));
+          fs.writeFileSync(path.join(pastaDebug, `timeout_${marca}.json`), JSON.stringify(estado, null, 2));
+          log(`🩺 Debug do timeout salvo em debug/timeout_${marca}.png/.json`);
+        } catch (debugErr) {
+          log(`⚠️ Falha ao salvar debug do timeout: ${debugErr.message}`);
+        }
+        sucesso = false;
+      }
     }
 
     if (!sucesso) FALHAS.push(`${mes.label} linha ${i + 1}`);
@@ -637,10 +770,24 @@ async function criarBrowser() {
   });
 
   await garantirPasta(PASTA_SAIDA);
-  const clientDownload = await page.createCDPSession();
-  await clientDownload.send('Page.setDownloadBehavior', {
+  // Nível browser (não por página): cobre downloads disparados em popups/novas
+  // abas também, não só na aba principal — necessário pois o link "(Download)"
+  // do painel de notificações pode abrir o arquivo numa nova aba.
+  const browserClient = await browser.target().createCDPSession();
+  await browserClient.send('Browser.setDownloadBehavior', {
     behavior: 'allow',
     downloadPath: PASTA_SAIDA,
+    eventsEnabled: true,
+  });
+  browserClient.on('Browser.downloadWillBegin', (e) => {
+    log(`⬇️ Download iniciado: ${e.suggestedFilename || '(sem nome)'}`);
+  });
+  browserClient.on('Browser.downloadProgress', (e) => {
+    if (e.state === 'completed') log(`✅ CDP confirma download completo: ${e.guid}`);
+    if (e.state === 'canceled') log(`⚠️ CDP reporta download cancelado: ${e.guid}`);
+  });
+  browser.on('targetcreated', async (target) => {
+    log(`🆕 Novo target criado: type=${target.type()} url=${target.url()}`);
   });
 
   return { browser, page };

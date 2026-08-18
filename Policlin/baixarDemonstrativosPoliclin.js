@@ -280,12 +280,20 @@ async function baixarPdfDaLinha(browser, page, elementId, destinoFinal, gerencia
   if (fs.existsSync(destinoFinal)) return; // idempotência extra
 
   const targetPromise = new Promise((resolve) => browser.once('targetcreated', resolve));
-  await page.evaluate((id) => document.getElementById(id)?.click(), elementId);
+  await comTimeout(
+    page.evaluate((id) => document.getElementById(id)?.click(), elementId),
+    20000,
+    'Timeout clicando no botão "Demonstrativo formato ANS" da linha.'
+  );
   const newTarget = await Promise.race([targetPromise, sleep(10000).then(() => null)]);
   if (!newTarget) throw new Error('Nova aba do PDF não abriu a tempo.');
 
   const newPage = await newTarget.page();
   if (!newPage) throw new Error('Não obteve o objeto Page da nova aba.');
+  newPage.on('dialog', async (dialog) => {
+    log(`⚠️ Diálogo na aba do PDF: "${dialog.message()}" — aceitando automaticamente.`);
+    await dialog.accept().catch(() => {});
+  });
 
   try {
     const extFrame = await aguardarFrameExtensao(newPage);
@@ -320,12 +328,20 @@ async function baixarPdfDaLinha(browser, page, elementId, destinoFinal, gerencia
 // ---------- Paginação genérica ----------
 
 async function obterIdsLinhaVisuANS(page) {
-  return page.evaluate(() => [...document.querySelectorAll('[id^="vVISUANS_"]')].map((b) => b.id));
+  return comTimeout(
+    page.evaluate(() => [...document.querySelectorAll('[id^="vVISUANS_"]')].map((b) => b.id)),
+    20000,
+    'Timeout lendo as linhas da grade.'
+  );
 }
 
 async function avancarPagina(page) {
   const antes = await obterIdsLinhaVisuANS(page);
-  await page.evaluate(() => document.querySelector('#IMGNEXT')?.click());
+  await comTimeout(
+    page.evaluate(() => document.querySelector('#IMGNEXT')?.click()),
+    20000,
+    'Timeout clicando em avançar página.'
+  );
   await sleep(2500);
   const depois = await obterIdsLinhaVisuANS(page);
   const mudou = depois.length > 0 && (depois.length !== antes.length || depois[0] !== antes[0]);
@@ -338,21 +354,29 @@ async function processarAnaliseContas(browser, page, gerenciadorDownloads, unida
   log(`📄 Demonstrativo de Análise de Contas — unidade ${unidade.nome} (${unidade.value})`);
   await page.goto(URL_BASE + 'htss676.aspx', { waitUntil: 'networkidle2', timeout: 60000 });
   await selecionarUnidade(page, unidade.value);
-  await page.evaluate(() => document.querySelector('#IMGREFRESH')?.click());
+  await comTimeout(
+    page.evaluate(() => document.querySelector('#IMGREFRESH')?.click()),
+    20000,
+    'Timeout clicando em atualizar a grade (Análise).'
+  );
   await sleep(2500);
 
   let pagina = 1;
   const MAX_PAGINAS = 50;
   while (pagina <= MAX_PAGINAS) {
     if (encerrarGraciosamente) break;
-    const linhas = await page.evaluate(() => {
-      return [...document.querySelectorAll('[id^="vVISUANS_"]')].map((btn) => {
-        const row = btn.id.split('_')[1];
-        const ano = document.getElementById(`span_vTSSDANANO_${row}`)?.textContent.trim() || '';
-        const mes = document.getElementById(`span_vTSSDANMES_${row}`)?.textContent.trim() || '';
-        return { elementId: btn.id, row, ano, mes };
-      });
-    });
+    const linhas = await comTimeout(
+      page.evaluate(() => {
+        return [...document.querySelectorAll('[id^="vVISUANS_"]')].map((btn) => {
+          const row = btn.id.split('_')[1];
+          const ano = document.getElementById(`span_vTSSDANANO_${row}`)?.textContent.trim() || '';
+          const mes = document.getElementById(`span_vTSSDANMES_${row}`)?.textContent.trim() || '';
+          return { elementId: btn.id, row, ano, mes };
+        });
+      }),
+      20000,
+      'Timeout lendo a grade de Análise de Contas.'
+    );
     log(`   Página ${pagina}: ${linhas.length} demonstrativo(s) na grade.`);
 
     for (const linha of linhas) {
@@ -400,7 +424,11 @@ async function processarPagamentoMes(browser, page, gerenciadorDownloads, unidad
   await page.click('#vANO', { clickCount: 3 });
   await page.type('#vANO', String(mesInfo.yyyy), { delay: 20 });
   await sleep(200);
-  await page.evaluate(() => document.querySelector('#IMGREFRESH')?.click());
+  await comTimeout(
+    page.evaluate(() => document.querySelector('#IMGREFRESH')?.click()),
+    20000,
+    'Timeout clicando em atualizar a grade (Pagamento).'
+  );
   await sleep(2500);
 
   const pastaTipo = pastaDemonstrativo('Pagamento');
@@ -409,15 +437,19 @@ async function processarPagamentoMes(browser, page, gerenciadorDownloads, unidad
   let totalLinhas = 0;
   while (pagina <= MAX_PAGINAS) {
     if (encerrarGraciosamente) break;
-    const linhas = await page.evaluate(() => {
-      return [...document.querySelectorAll('[id^="vVISUANS_"]')].map((btn) => {
-        const row = btn.id.split('_')[1];
-        const numTit = document.getElementById(`span_RPPNUMTIT_${row}`)?.textContent.trim() || '';
-        const numNfc = document.getElementById(`span_RPPNUMNFC_${row}`)?.textContent.trim() || '';
-        const dataPg = document.getElementById(`span_RPPDATPGT_${row}`)?.textContent.trim() || '';
-        return { elementId: btn.id, row, numTit, numNfc, dataPg };
-      });
-    });
+    const linhas = await comTimeout(
+      page.evaluate(() => {
+        return [...document.querySelectorAll('[id^="vVISUANS_"]')].map((btn) => {
+          const row = btn.id.split('_')[1];
+          const numTit = document.getElementById(`span_RPPNUMTIT_${row}`)?.textContent.trim() || '';
+          const numNfc = document.getElementById(`span_RPPNUMNFC_${row}`)?.textContent.trim() || '';
+          const dataPg = document.getElementById(`span_RPPDATPGT_${row}`)?.textContent.trim() || '';
+          return { elementId: btn.id, row, numTit, numNfc, dataPg };
+        });
+      }),
+      20000,
+      'Timeout lendo a grade de Pagamento.'
+    );
     totalLinhas += linhas.length;
 
     for (const linha of linhas) {
@@ -461,7 +493,11 @@ async function processarPagamento(browser, page, gerenciadorDownloads, unidade) 
     if (encerrarGraciosamente) break;
     await page.goto(URL_BASE + 'htss692.aspx', { waitUntil: 'networkidle2', timeout: 60000 });
     try {
-      await processarPagamentoMes(browser, page, gerenciadorDownloads, unidade, mesInfo);
+      await comTimeout(
+        processarPagamentoMes(browser, page, gerenciadorDownloads, unidade, mesInfo),
+        150000,
+        'Timeout geral processando o mês (trava não coberta pelos timeouts internos).'
+      );
     } catch (err) {
       const label = `${String(mesInfo.mm).padStart(2, '0')}/${mesInfo.yyyy}`;
       log(`❌ Erro em Pagamento / ${unidade.nome} / ${label}: ${err.message}`);
@@ -497,6 +533,10 @@ async function criarBrowser(headless) {
 
   const page = (await browser.pages())[0] || (await browser.newPage());
   page.setDefaultTimeout(60000);
+  page.on('dialog', async (dialog) => {
+    log(`⚠️ Diálogo do navegador: "${dialog.message()}" — aceitando automaticamente.`);
+    await dialog.accept().catch(() => {});
+  });
   await aplicarStealth(page);
   return { browser, page, gerenciadorDownloads };
 }

@@ -238,6 +238,7 @@ async function abrirDemonstrativoDeRetorno(page) {
 // ---------- Preenche datas e consulta ----------
 
 async function preencherPeriodoEConsultar(page, frame, urlContem) {
+  await frame.waitForSelector('#dtInicio', { timeout: 15000 });
   await frame.evaluate(
     (dtInicio, dtFinal) => {
       document.getElementById('dtInicio').value = dtInicio;

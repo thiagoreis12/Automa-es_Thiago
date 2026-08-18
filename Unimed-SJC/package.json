@@ -1,0 +1,12 @@
+{
+  "name": "unimed-sjc",
+  "private": true,
+  "description": "Download do Demonstrativo de Pagamento (CSV, Detalhado, Resumido) no Portal do Prestador Unimed SJC",
+  "scripts": {
+    "start": "node baixarDemonstrativoUnimedSJC.js"
+  },
+  "dependencies": {
+    "dotenv": "^17.4.2",
+    "puppeteer": "^24.0.0"
+  }
+}

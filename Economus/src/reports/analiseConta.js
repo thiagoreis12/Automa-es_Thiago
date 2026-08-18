@@ -1,0 +1,84 @@
+const fs = require('fs');
+const path = require('path');
+const config = require('../../config/config');
+const logger = require('../utils/logger');
+const downloadUtils = require('../core/downloadUtils');
+const select2 = require('../core/select2');
+const selectors = require('../selectors/demonstrativos.selectors');
+
+const DEMONSTRATIVO_LABEL = 'Demonstrativo de Analise de Conta';
+
+function analiseContaFilename(protocolo) {
+  return `AnaliseConta_${protocolo}.xml`;
+}
+
+// Para cada operadora, baixa o Demonstrativo de Análise de Conta de cada protocolo
+// coletado no Demonstrativo de Pagamento (esse número só existe dentro do XML de Pagamento -
+// não tem como pedir a Análise de Conta sem ele).
+async function run(page, context, protocolosPorOperadora) {
+  logger.info('=== Demonstrativo de Análise de Conta ===');
+
+  for (const [operadoraShortName, operadoraText, protocoloSet] of normalizar(protocolosPorOperadora)) {
+    const protocolos = [...protocoloSet];
+
+    if (protocolos.length === 0) {
+      logger.info(`[Análise de Conta] ${operadoraText}: nenhum protocolo encontrado nos pagamentos baixados.`);
+      continue;
+    }
+
+    logger.info(`[Análise de Conta] ${operadoraText}: ${protocolos.length} protocolo(s) a processar.`);
+    const destDir = config.demonstrativoDir(operadoraShortName, DEMONSTRATIVO_LABEL);
+
+    await page.goto(config.urls.analiseConta, { waitUntil: 'domcontentloaded' });
+    await page.waitForTimeout(1000);
+    await select2.selectOperadora(page, selectors, operadoraText);
+
+    for (const protocolo of protocolos) {
+      await baixarProtocolo(page, context, operadoraText, protocolo, destDir);
+    }
+  }
+
+  logger.success('[Análise de Conta] Concluído para todas as operadoras.');
+}
+
+async function baixarProtocolo(page, context, operadoraText, protocolo, destDir) {
+  const filename = analiseContaFilename(protocolo);
+  const destPath = path.join(destDir, filename);
+
+  if (fs.existsSync(destPath)) {
+    logger.info(`[Análise de Conta] ${operadoraText} - protocolo ${protocolo}: já baixado, pulando.`);
+    return;
+  }
+
+  // Garante que a operadora certa segue selecionada (a página não deveria resetar entre
+  // downloads, mas o site já mostrou comportamentos assim em outras telas parecidas).
+  await select2.selectOperadora(page, selectors, operadoraText);
+  await page.locator(selectors.protocoloInput).waitFor({ state: 'visible', timeout: 8000 });
+  await page.locator(selectors.protocoloInput).fill(protocolo);
+
+  try {
+    await downloadUtils.clickAndDownload({
+      page,
+      context,
+      clickSelector: selectors.baixarXmlButton,
+      destDir,
+      filename,
+      timeoutMs: config.timeouts.download,
+    });
+    logger.success(`[Análise de Conta] ${operadoraText} - protocolo ${protocolo}: baixado.`);
+  } catch (err) {
+    logger.warn(`[Análise de Conta] ${operadoraText} - protocolo ${protocolo}: ${err.message}`);
+  }
+}
+
+function normalizar(protocolosPorOperadora) {
+  // protocolosPorOperadora vem como { [operadoraText]: Set<protocolo> }; o shortName
+  // (usado só pra nome de pasta) é recalculado aqui do mesmo jeito que em select2.listOperadoras.
+  return Object.entries(protocolosPorOperadora).map(([operadoraText, protocoloSet]) => [
+    operadoraText.split(' - ')[0].trim(),
+    operadoraText,
+    protocoloSet,
+  ]);
+}
+
+module.exports = { run };
