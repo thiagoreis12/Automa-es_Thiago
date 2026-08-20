@@ -1,10 +1,13 @@
-# Sagrada Família — Extrato de Pagamento (DP)
+# Sagrada Família — Extrato de Pagamento + Faturamento
 
 Automação para **Sagrada Família** (unidades **Osasco** e **Itapevi**) na plataforma TOTVS Autorizador.
 
-Baixa o relatório **Rel. Pag. Prestador** do menu **Extrato de Pagamento**, por unidade, em janelas de até **90 dias**.
+Baixa em **headless**:
 
-> Desmembrado do projeto original `Santa-Casa_Sagrada-Familia_DP` (que juntava Santa Casa SJC + Sagrada Família). A lógica de captura é idêntica — só muda a URL do portal e as credenciais. Ver `../Santa-Casa-SJC/` para a automação da outra operadora.
+1. **Extrato de Pagamento** — relatório **Rel. Pag. Prestador**, por unidade, em janelas de até **90 dias**
+2. **Faturamento** — XML dos lotes (Liberado para Pagamento), em janelas **mensais**
+
+> Desmembrado do projeto original `Santa-Casa_Sagrada-Familia_DP` (que juntava Santa Casa SJC + Sagrada Família). Ver `../Santa-Casa-SJC/` para a automação da outra operadora.
 
 ## Arquitetura
 
@@ -31,6 +34,7 @@ copy companies.local.example.json companies.local.json
 PERIODO_INICIAL=01/01/2025
 PERIODO_FINAL=31/07/2026
 HEADLESS=true
+STATUS_PROTOCOLO=3
 ```
 
 3. Edite `companies.local.json` com usuário e senha de cada unidade (a URL do portal já vem preenchida).
@@ -43,13 +47,16 @@ HEADLESS=true
 rodar_headless.bat
 ```
 
-Ou uma unidade:
+Ou uma unidade / tipo:
 
 ```bat
 npm run dev -- --company=sagrada-familia-osasco
 npm run dev -- --company=sagrada-familia-itapevi
-npm run dev -- --inicio=01/01/2025 --fim=31/03/2025
+npm run dev -- --tipo=faturamento --inicio=01/07/2026 --fim=31/07/2026
+npm run dev -- --tipo=extrato --inicio=01/01/2025 --fim=31/03/2025
 ```
+
+`--tipo` aceita `all` (padrão), `extrato` ou `faturamento`.
 
 ### Painel com Web Worker
 
@@ -57,7 +64,7 @@ npm run dev -- --inicio=01/01/2025 --fim=31/03/2025
 rodar_ui.bat
 ```
 
-Abra `http://localhost:3847`, escolha unidade/período e clique **Iniciar download em segundo plano**.
+Abra `http://localhost:3847`, escolha unidade, tipo e período e clique **Iniciar download em segundo plano**.
 
 ### Testar logins
 
@@ -71,19 +78,23 @@ npm run test:login
 downloads/
   Sagrada Familia Osasco/
     osasco/
+      pag_prestador_....pdf
+      Faturamento/
+        lote_....xml
   Sagrada Familia Itapevi/
     itapevi/
+      pag_prestador_....pdf
+      Faturamento/
+        lote_....xml
 ```
 
 ## Fluxo automatizado
 
 1. Login (`#usuario`, `#senha`)
 2. Seleciona unidade (`#autorizadorLocalAtendimento`) — login novo a cada unidade
-3. Menu **Extrato de Pagamento**
-4. Datas início/fim via datepicker (chunks de 90 dias)
-5. **Pesquisar** → select **Rel. Pag. Prestador** (value `7` no `ext-relatorios`)
-6. Botão **Baixar** (`cr-icon-button#save`)
+3. **Extrato** (se `--tipo=all` ou `extrato`): menu Extrato de Pagamento → datas (chunks de 90 dias) → Rel. Pag. Prestador
+4. **Faturamento** (se `--tipo=all` ou `faturamento`): Lotes de Faturamento → status Liberado para Pagamento → download XML por mês
 
 ## Status
 
-**Osasco e Itapevi**: ambas validadas — download confirmado nas duas (ex.: `npm run dev -- --company=sagrada-familia-osasco --inicio=01/01/2026 --fim=31/01/2026` e o mesmo trocando para `sagrada-familia-itapevi`). Autorizador selecionado automaticamente: `FATURAMENTO - DIMEG OSASCO` (Osasco) e `FATURAMENTO - DIMEG` (Itapevi).
+**Osasco e Itapevi**: ambas validadas no extrato — download confirmado nas duas (ex.: `npm run dev -- --company=sagrada-familia-osasco --inicio=01/01/2026 --fim=31/01/2026` e o mesmo trocando para `sagrada-familia-itapevi`). Autorizador selecionado automaticamente: `FATURAMENTO - DIMEG OSASCO` (Osasco) e `FATURAMENTO - DIMEG` (Itapevi).

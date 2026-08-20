@@ -1,0 +1,54 @@
+import 'dotenv/config';
+import fs from 'fs';
+import path from 'path';
+import { fileURLToPath } from 'url';
+
+const __dirname = path.dirname(fileURLToPath(import.meta.url));
+
+export const PASTAS = {
+  analiseConta: 'Demonstrativo de Analise de Conta',
+  pagamento: 'Demonstrativo de Pagamento',
+} as const;
+
+export type PastaTipo = keyof typeof PASTAS;
+
+export const config = {
+  loginUrl: process.env.LOGIN_URL || 'https://login.cabesp.com.br/',
+  prestadoresUrl: process.env.PRESTADORES_URL || 'https://prestadores.cabesp.com.br',
+  clinica: process.env.CLINICA || 'Fibroendoscopia',
+  operadoraNome: 'Cabesp',
+  browser: {
+    headless: process.env.HEADLESS !== 'false',
+    timeout: parseInt(process.env.TIMEOUT || '45000', 10),
+  },
+  paths: {
+    root: path.resolve(__dirname, '../..'),
+    downloads: path.resolve(__dirname, '../../downloads'),
+    logs: path.resolve(__dirname, '../../logs'),
+    screenshots: path.resolve(__dirname, '../../screenshots'),
+  },
+  log: { level: process.env.LOG_LEVEL || 'info' },
+};
+
+export function getPeriodoFromEnv(): { inicio: string; fim: string } {
+  return {
+    inicio: process.env.PERIODO_INICIAL || '01/01/2026',
+    fim: process.env.PERIODO_FINAL || '19/08/2026',
+  };
+}
+
+/** downloads/{Clinica}/Cabesp/{Tipo}/ */
+export function pastaDemonstrativo(tipo: string): string {
+  return path.join(config.paths.downloads, config.clinica, config.operadoraNome, tipo);
+}
+
+/** Cria sempre as pastas padrao, mesmo sem arquivo. */
+export function garantirPastas(): Record<PastaTipo, string> {
+  const dirs = {} as Record<PastaTipo, string>;
+  for (const key of Object.keys(PASTAS) as PastaTipo[]) {
+    const dir = pastaDemonstrativo(PASTAS[key]);
+    fs.mkdirSync(dir, { recursive: true });
+    dirs[key] = dir;
+  }
+  return dirs;
+}

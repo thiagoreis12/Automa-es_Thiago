@@ -3,7 +3,7 @@
 <head>
   <meta charset="UTF-8" />
   <meta name="viewport" content="width=device-width, initial-scale=1.0" />
-  <title>Santa Casa + Sagrada Família — Extrato DP</title>
+  <title>Sagrada Família — Extrato + Faturamento</title>
   <style>
     :root {
       --bg: #0f1419;
@@ -92,9 +92,9 @@
   </style>
 </head>
 <body>
-  <h1>Santa Casa + Sagrada Família — Extrato de Pagamento</h1>
+  <h1>Sagrada Família — Extrato + Lotes de Faturamento</h1>
   <p class="sub">
-    Rel. Pag. Prestador · Playwright headless no servidor · fila montada no
+    Rel. Pag. Prestador e XML de lote · Playwright headless no servidor · fila montada no
     <strong>Web Worker</strong> (nao trava esta interface)
   </p>
 
@@ -103,6 +103,13 @@
       <label>Operadora</label>
       <select id="company">
         <option value="">Todas</option>
+      </select>
+
+      <label>Tipo</label>
+      <select id="tipo">
+        <option value="all">Tudo (extrato + faturamento)</option>
+        <option value="extrato">Extrato de Pagamento</option>
+        <option value="faturamento">Faturamento (XML)</option>
       </select>
 
       <label>Data início (DD/MM/AAAA)</label>
@@ -132,6 +139,7 @@
     const worker = new Worker('./worker.js', { type: 'module' });
 
     const companyEl = document.getElementById('company');
+    const tipoEl = document.getElementById('tipo');
     const inicioEl = document.getElementById('inicio');
     const fimEl = document.getElementById('fim');
     const startBtn = document.getElementById('startBtn');
@@ -201,6 +209,7 @@
       const body = {
         inicio: inicioEl.value.trim(),
         fim: fimEl.value.trim(),
+        tipo: tipoEl.value,
       };
       if (companyEl.value) body.company = companyEl.value;
       else body.all = true;
@@ -213,7 +222,7 @@
 
       worker.postMessage({
         type: 'buildQueue',
-        payload: { operadoras: selected, inicio: body.inicio, fim: body.fim },
+        payload: { operadoras: selected, inicio: body.inicio, fim: body.fim, tipo: body.tipo },
       });
 
       await fetch('/api/run', {

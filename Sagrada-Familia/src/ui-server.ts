@@ -120,6 +120,7 @@ const server = http.createServer(async (req, res) => {
       if (body.company) args.push(`--company=${body.company}`);
       if (body.inicio) args.push(`--inicio=${body.inicio}`);
       if (body.fim) args.push(`--fim=${body.fim}`);
+      if (body.tipo) args.push(`--tipo=${body.tipo}`);
       if (body.all) args.push('--all');
 
       startJob(args);

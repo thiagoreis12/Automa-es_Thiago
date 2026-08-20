@@ -56,6 +56,10 @@ state/
 tmp/
 temp/
 
+# --- Logs de orquestracao (podem conter dados de execucao) ---
+logs-cruzeiro/
+logs-inep/
+
 # --- Logs (inclui log_*.txt usado por alguns bots) ---
 *.log
 log_*.txt

@@ -1,0 +1,26 @@
+{
+  "name": "portal-cas",
+  "version": "1.0.0",
+  "description": "Download Faturamento (XML), Demonstrativo de Pagamento e Demonstrativo de Analise de Conta — Portal Cas (MV Autorizador Guias)",
+  "type": "module",
+  "main": "dist/index.js",
+  "scripts": {
+    "dev": "tsx src/index.ts",
+    "ui": "tsx src/ui-server.ts",
+    "build": "tsc",
+    "probe": "tsx src/scripts/probeFaturamento.ts"
+  },
+  "license": "ISC",
+  "dependencies": {
+    "dotenv": "^17.2.3",
+    "playwright": "^1.40.1",
+    "playwright-extra": "^4.3.6",
+    "puppeteer-extra-plugin-stealth": "^2.11.2",
+    "winston": "^3.11.0"
+  },
+  "devDependencies": {
+    "@types/node": "^25.0.3",
+    "tsx": "^4.7.0",
+    "typescript": "^5.3.3"
+  }
+}

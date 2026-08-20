@@ -1,3 +1,5 @@
+export type TipoDownload = 'all' | 'extrato' | 'faturamento';
+
 export function getCompanyArg(): string | undefined {
   const args = process.argv.slice(2);
   if (args.includes('--all')) return '--all';
@@ -12,4 +14,12 @@ export function getPeriodoArgs(): { inicio?: string; fim?: string } {
     return a ? a.split('=').slice(1).join('=') : undefined;
   };
   return { inicio: get('inicio'), fim: get('fim') };
+}
+
+export function getTipoArg(): TipoDownload {
+  const args = process.argv.slice(2);
+  const a = args.find((x) => x.startsWith('--tipo='));
+  const v = a ? a.split('=')[1] : undefined;
+  if (v === 'extrato' || v === 'faturamento') return v;
+  return 'all';
 }

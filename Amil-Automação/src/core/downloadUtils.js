@@ -2,6 +2,12 @@ const fs = require('fs');
 const path = require('path');
 const config = require('../../config/config');
 const logger = require('../utils/logger');
+const {
+  downloadXmlFromLote,
+  isExecutarXmlResponse,
+  looksLikeXml,
+  parseExecutarHtml,
+} = require('./xmlDownloadApi');
 
 function sanitizeName(name) {
   return name.replace(/[\\/:*?"<>|]/g, '-').trim();
@@ -17,9 +23,6 @@ function operadoraDir(baseDir, operadoraName) {
   return dir;
 }
 
-// Aguarda o evento 'download' na página OU uma nova aba/popup, o que vier primeiro.
-// Só desiste quando AMBOS derem timeout (o site às vezes baixa direto, às vezes abre
-// uma nova aba que em seguida dispara o download).
 function waitForDownloadOrPopup(page, context, timeoutMs) {
   return new Promise((resolve) => {
     let pending = 2;
@@ -48,21 +51,93 @@ function waitForDownloadOrPopup(page, context, timeoutMs) {
   });
 }
 
-async function downloadViaAction({ page, context, triggerAction, destDir, filename }) {
+async function saveBuffer(dest, buffer) {
+  fs.writeFileSync(dest, buffer);
+  logger.success(`Arquivo salvo: ${dest}`);
+  return dest;
+}
+
+async function trySaveFromExecutarResponse(response, dest, referer, context) {
+  const html = await response.text();
+  const parsed = parseExecutarHtml(html, response.url());
+  if (!parsed) return null;
+
+  if (parsed.kind === 'xml') {
+    const buf = Buffer.from(parsed.xml, 'utf-8');
+    if (!looksLikeXml(buf)) return null;
+    return saveBuffer(dest, buf);
+  }
+
+  const fileResp = await context.request.get(parsed.url, {
+    headers: { referer },
+    timeout: 120000,
+  });
+  if (!fileResp.ok()) return null;
+  const buf = Buffer.from(await fileResp.body());
+  if (!looksLikeXml(buf)) return null;
+  return saveBuffer(dest, buf);
+}
+
+/**
+ * Download XML via POST prs0300f.asp -> parse download.asp da resposta -> GET direto.
+ * Fallback: intercepta resposta no clique ou evento download/popup do browser.
+ */
+async function downloadXmlViaAction({
+  page,
+  context,
+  triggerAction,
+  destDir,
+  filename,
+  loteUrl,
+  timeoutMs,
+}) {
   fs.mkdirSync(destDir, { recursive: true });
+  const dest = path.join(destDir, filename);
+  const timeout = timeoutMs || config.timeouts.download;
 
-  const resultPromise = waitForDownloadOrPopup(page, context, config.timeouts.download);
+  if (loteUrl) {
+    try {
+      await downloadXmlFromLote(context, loteUrl, dest);
+      logger.success(`Arquivo salvo (via API prs0300f): ${dest}`);
+      return dest;
+    } catch (apiErr) {
+      logger.warn(`Download via API falhou (${apiErr.message}) — tentando clique/rede...`);
+    }
+  }
+
+  const responsePromise = page
+    .waitForResponse((r) => isExecutarXmlResponse(r), { timeout })
+    .catch(() => null);
+  const browserPromise = waitForDownloadOrPopup(page, context, timeout);
+
   await triggerAction();
-  const result = await resultPromise;
 
+  const networkResp = await responsePromise;
+  if (networkResp) {
+    try {
+      const saved = await trySaveFromExecutarResponse(
+        networkResp,
+        dest,
+        loteUrl || page.url(),
+        context
+      );
+      if (saved) {
+        logger.success(`Arquivo salvo (via resposta prs0300f no clique): ${saved}`);
+        return saved;
+      }
+    } catch (err) {
+      logger.warn(`Parse da resposta prs0300f falhou: ${err.message}`);
+    }
+  }
+
+  const result = await browserPromise;
   if (!result) {
-    throw new Error('Nenhum download ou popup detectado após a ação (timeout).');
+    throw new Error('Nenhum download, popup ou resposta prs0300f detectados após a ação.');
   }
 
   if (result.type === 'download') {
-    const dest = path.join(destDir, filename || result.value.suggestedFilename());
     await result.value.saveAs(dest);
-    logger.success(`Arquivo salvo: ${dest}`);
+    logger.success(`Arquivo salvo (via evento download): ${dest}`);
     return dest;
   }
 
@@ -72,29 +147,27 @@ async function downloadViaAction({ page, context, triggerAction, destDir, filena
     .catch(() => null);
 
   if (popupDownload) {
-    const dest = path.join(destDir, filename || popupDownload.suggestedFilename());
     await popupDownload.saveAs(dest);
     await popup.close().catch(() => {});
-    logger.success(`Arquivo salvo: ${dest}`);
+    logger.success(`Arquivo salvo (via popup download): ${dest}`);
     return dest;
   }
 
-  // Fallback: a aba abriu uma página pronta para impressão (ex: PDF renderizado), sem
-  // disparar um download real — salvamos o conteúdo da própria página como PDF.
   await popup.waitForLoadState('networkidle').catch(() => {});
-  const dest = path.join(destDir, filename || `arquivo-${Date.now()}.pdf`);
   try {
     await popup.pdf({ path: dest });
-    logger.success(`Arquivo salvo (PDF da página): ${dest}`);
+    logger.success(`Arquivo salvo (PDF da pagina popup): ${dest}`);
   } finally {
     await popup.close().catch(() => {});
   }
   return dest;
 }
 
-// Usado quando o "botão" de download na verdade aciona o diálogo nativo de impressão do
-// navegador (window.print()), que o Playwright não consegue controlar. Em vez de clicar nele,
-// geramos o PDF diretamente a partir do conteúdo já carregado na página via CDP.
+/** Mantido para compatibilidade — delega ao fluxo XML hibrido quando loteUrl presente. */
+async function downloadViaAction(opts) {
+  return downloadXmlViaAction(opts);
+}
+
 async function savePageAsPdf(page, destDir, filename) {
   fs.mkdirSync(destDir, { recursive: true });
   const dest = path.join(destDir, filename);
@@ -103,4 +176,10 @@ async function savePageAsPdf(page, destDir, filename) {
   return dest;
 }
 
-module.exports = { downloadViaAction, savePageAsPdf, operadoraDir, sanitizeName };
+module.exports = {
+  downloadViaAction,
+  downloadXmlViaAction,
+  savePageAsPdf,
+  operadoraDir,
+  sanitizeName,
+};

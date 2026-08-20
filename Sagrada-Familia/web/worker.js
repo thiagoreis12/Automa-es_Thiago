@@ -1,4 +1,4 @@
-/** Web Worker — monta fila de janelas de 90 dias sem bloquear a UI */
+/** Web Worker — monta fila de janelas sem bloquear a UI */
 
 function parseBr(s) {
   const [d, m, y] = s.split('/').map(Number);
@@ -27,24 +27,55 @@ function fatiarPeriodo(inicioBr, fimBr, maxDias = 90) {
   return out;
 }
 
+function fatiarPorMes(inicioBr, fimBr) {
+  const out = [];
+  const start = parseBr(inicioBr);
+  const end = parseBr(fimBr);
+  let year = start.getFullYear();
+  let month = start.getMonth();
+  while (new Date(year, month, 1) <= end) {
+    const monthStart = new Date(year, month, 1);
+    const monthEnd = new Date(year, month + 1, 0);
+    const ini = monthStart < start ? start : monthStart;
+    const fim = monthEnd > end ? end : monthEnd;
+    if (ini <= fim) out.push({ inicio: fmtBr(ini), fim: fmtBr(fim) });
+    month += 1;
+    if (month > 11) {
+      month = 0;
+      year += 1;
+    }
+  }
+  return out;
+}
+
 let queue = [];
 
 self.onmessage = (ev) => {
   const { type, payload } = ev.data;
 
   if (type === 'buildQueue') {
-    const { operadoras, inicio, fim } = payload;
-    const janelas = fatiarPeriodo(inicio, fim, 90);
+    const { operadoras, inicio, fim, tipo } = payload;
     queue = [];
 
     for (const op of operadoras) {
       for (const un of op.unidades) {
-        for (const j of janelas) {
-          queue.push({
-            id: `${op.id}-${un.id}-${j.inicio}-${j.fim}`,
-            label: `${op.name} / ${un.id} / ${j.inicio} → ${j.fim}`,
-            status: 'pending',
-          });
+        if (tipo === 'all' || tipo === 'extrato') {
+          for (const j of fatiarPeriodo(inicio, fim, 90)) {
+            queue.push({
+              id: `ext-${op.id}-${un.id}-${j.inicio}-${j.fim}`,
+              label: `Extrato · ${op.name} / ${un.id} / ${j.inicio} → ${j.fim}`,
+              status: 'pending',
+            });
+          }
+        }
+        if (tipo === 'all' || tipo === 'faturamento') {
+          for (const j of fatiarPorMes(inicio, fim)) {
+            queue.push({
+              id: `fat-${op.id}-${un.id}-${j.inicio}-${j.fim}`,
+              label: `Faturamento · ${op.name} / ${un.id} / ${j.inicio} → ${j.fim}`,
+              status: 'pending',
+            });
+          }
         }
       }
     }

@@ -31,7 +31,7 @@ const config = {
     action: 20000,
     // A geração do XML depende da operadora responder ao portal ("Comunicando com a
     // operadora..."), por isso o timeout de download é bem folgado.
-    download: 150000,
+    download: Number(process.env.DOWNLOAD_TIMEOUT_MS || 300000),
   },
 
   paths: {

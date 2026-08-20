@@ -1,0 +1,14 @@
+[
+  {
+    "name": "Santa Casa de Cruzeiro",
+    "folderName": "Santa Casa de Cruzeiro",
+    "convenio": "Amil",
+    "username": "SUBSTITUA_CODIGO_AMIL",
+    "password": "SUBSTITUA_SENHA_AMIL",
+    "dateRange": {
+      "mode": "range",
+      "startMonthYear": "07/2025",
+      "endMonthYear": "07/2026"
+    }
+  }
+]

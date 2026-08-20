@@ -82,9 +82,9 @@ function formatDateBR(date) {
   return `${dd}/${mm}/${yyyy}`;
 }
 
-// downloads/{Clínica}/{Convênio}/{Status}/
-function pastaStatus(statusPasta) {
-  const dir = path.join(config.paths.downloadsDir, sanitizeName(statusPasta));
+// downloads/{Clínica}/{Convênio}/Faturamento/ — arquivos juntos (sem subpasta por mês)
+function pastaStatus(_statusPasta) {
+  const dir = path.join(config.paths.downloadsDir, 'Faturamento');
   fs.mkdirSync(dir, { recursive: true });
   return dir;
 }

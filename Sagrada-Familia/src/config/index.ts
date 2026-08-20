@@ -1,8 +1,13 @@
 import 'dotenv/config';
+import fs from 'fs';
 import path from 'path';
 import { fileURLToPath } from 'url';
 
 const __dirname = path.dirname(fileURLToPath(import.meta.url));
+
+export const PASTAS = {
+  faturamento: 'Faturamento',
+} as const;
 
 export const config = {
   portalUrl: process.env.PORTAL_URL || '',
@@ -20,7 +25,21 @@ export const config = {
   uiPort: parseInt(process.env.UI_PORT || '3847', 10),
   /** Janela maxima de dias no filtro do portal */
   maxDiasJanela: 90,
+  /** 3 = LIBERADO PARA PAGAMENTO (Lotes de Faturamento) */
+  statusProtocolo: process.env.STATUS_PROTOCOLO || '3',
+  tpOperacao: process.env.TP_OPERACAO || '1',
 };
+
+/** downloads/{Operadora}/{Unidade}/Faturamento/ */
+export function pastaFaturamento(operadoraName: string, unidadeId: string): string {
+  return path.join(config.paths.downloads, operadoraName, unidadeId, PASTAS.faturamento);
+}
+
+export function garantirPastaFaturamento(operadoraName: string, unidadeId: string): string {
+  const dir = pastaFaturamento(operadoraName, unidadeId);
+  fs.mkdirSync(dir, { recursive: true });
+  return dir;
+}
 
 export function getPeriodoFromEnv(): { inicio: string; fim: string } {
   return {

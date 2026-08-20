@@ -13,7 +13,9 @@
     "dimeg": "cross-env CLINICS_FILE=clinics.dimeg.local.json WINDOW_MODE=headless node src/runProntoBaby.js",
     "dimeg:julho": "cross-env CLINICS_FILE=clinics.dimeg.local.json WINDOW_MODE=headless node src/runProntoBaby.js DIMEG 07/2026",
     "dimeg:julho:visible": "cross-env CLINICS_FILE=clinics.dimeg.local.json WINDOW_MODE=visible node src/runProntoBaby.js DIMEG 07/2026",
-    "postinstall": "playwright install chromium"
+    "postinstall": "playwright install chromium",
+    "probe:xml": "cross-env WINDOW_MODE=headless node src/scripts/probeXmlDownload.js",
+    "test:post-xml": "cross-env WINDOW_MODE=headless node src/scripts/testPostXml.js"
   },
   "dependencies": {
     "dotenv": "^16.4.5",

@@ -18,6 +18,7 @@ const puppeteer = require('puppeteer');
 const fs = require('fs');
 const path = require('path');
 const { USUARIO, SENHA, URL_PORTAL, MESES_ALVO, PASTA_SAIDA, HEADLESS } = require('./config.js');
+const { criarCapturaHeader, baixarXmlViaApi, instalarCapturaHeadersApi } = require('./downloadApi.js');
 
 const MESES_INGLES = {
   '01': 'January',
@@ -624,16 +625,42 @@ async function processarLinha(page, mes, pastaDownload, indice, totalLinhas) {
     }
   }
 
+  const cap = criarCapturaHeader(page);
   const entrou = await clicarDemonstrativoDaLinha(page, indice);
-  if (!entrou) return false;
-
-  const gerou = await clicarGerarXML(page);
-  if (!gerou) {
-    await clicarVoltar(page);
+  if (!entrou) {
+    cap.dispose();
     return false;
   }
+  await sleep(2000);
 
-  const baixado = await abrirNotificacoesEBaixar(page, pastaDownload);
+  let baixado = null;
+  const dados = cap.get();
+  cap.dispose();
+
+  if (dados?.uuid && dados?.processNumber) {
+    try {
+      baixado = await baixarXmlViaApi(
+        page,
+        dados.uuid,
+        dados.processNumber,
+        pastaDownload,
+        log,
+        page.__hapvidaApiHeaders
+      );
+    } catch (apiErr) {
+      log(`⚠️ Download via API falhou (${apiErr.message}) — tentando fluxo UI (Gerar XML + notificacoes)...`);
+    }
+  }
+
+  if (!baixado) {
+    const gerou = await clicarGerarXML(page);
+    if (!gerou) {
+      await clicarVoltar(page);
+      return false;
+    }
+    baixado = await abrirNotificacoesEBaixar(page, pastaDownload);
+  }
+
   if (!baixado) {
     log(`⚠️ Download não confirmado — linha ${indice + 1}, mês ${mes.label}.`);
     await clicarVoltar(page);
@@ -759,6 +786,7 @@ async function criarBrowser() {
   const browser = await puppeteer.launch(launchOptions);
   const [page] = await browser.pages();
   await aplicarStealth(page);
+  page.__hapvidaApiHeaders = instalarCapturaHeadersApi(page);
 
   // Diálogos nativos (alert/confirm) travam a aba esperando um clique humano —
   // sem isso, qualquer page.evaluate() posterior fica pendurado até o

@@ -1,0 +1,21 @@
+# Regras Globais do Projeto para o Cursor & Grok 4.6
+
+## 1. Idioma e Comunicação
+- Responda e explique o código sempre em Português do Brasil.
+- Seja direto, conciso e evite explicações prolixas. Mostre o código primeiro.
+
+## 2. Padrões de Código e Qualidade
+- Priorize código limpo, modular, reutilizável e de fácil leitura (Clean Code).
+- Mantenha funções pequenas e com responsabilidade única.
+- Trate erros de forma explícita e elegante usando blocos try/catch e logs claros.
+- Sempre prefira tipagem estrita (se estiver usando TypeScript/Python). Não utilize `any`.
+
+## 3. Comportamento do Agent / Composer
+- Siga estritamente a arquitetura de pastas e os padrões do projeto existente.
+- Nunca delete arquivos ou reescreva módulos inteiros sem necessidade.
+- Ao fazer edições em múltiplos arquivos, altere apenas o trecho estritamente necessário.
+- Ao criar novos componentes/módulos, adicione comentários explicativos nas funções principais.
+
+## 4. Testes e Validação
+- Garanta que o código gerado seja funcional e livre de erros sintáticos.
+- Se a alteração afetar o comportamento de uma API ou estado, avise no final do chat.

@@ -1,0 +1,8 @@
+node_modules/
+dist/
+downloads/
+logs/
+screenshots/
+debug/
+.env
+*.log

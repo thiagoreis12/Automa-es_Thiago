@@ -1,7 +1,7 @@
 {
   "name": "sagrada-familia-dp",
   "version": "1.0.0",
-  "description": "Download Extrato de Pagamento (Rel. Pag. Prestador) — Sagrada Familia (TOTVS Autorizador)",
+  "description": "Download Extrato de Pagamento (Rel. Pag. Prestador) e Lotes de Faturamento (XML) — Sagrada Familia (TOTVS Autorizador)",
   "type": "module",
   "main": "dist/index.js",
   "scripts": {

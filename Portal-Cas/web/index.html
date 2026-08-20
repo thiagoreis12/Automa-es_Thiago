@@ -1,0 +1,244 @@
+<!DOCTYPE html>
+<html lang="pt-BR">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+  <title>Portal Cas — Extrato + Faturamento</title>
+  <style>
+    :root {
+      --bg: #0f1419;
+      --card: #1a2332;
+      --accent: #3b82f6;
+      --ok: #22c55e;
+      --text: #e2e8f0;
+      --muted: #94a3b8;
+    }
+    * { box-sizing: border-box; }
+    body {
+      margin: 0;
+      font-family: "Segoe UI", system-ui, sans-serif;
+      background: var(--bg);
+      color: var(--text);
+      min-height: 100vh;
+      padding: 24px;
+    }
+    h1 { font-size: 1.35rem; margin: 0 0 8px; }
+    .sub { color: var(--muted); font-size: 0.9rem; margin-bottom: 20px; }
+    .grid { display: grid; gap: 16px; grid-template-columns: 1fr 1fr; max-width: 1100px; }
+    @media (max-width: 800px) { .grid { grid-template-columns: 1fr; } }
+    .card {
+      background: var(--card);
+      border-radius: 12px;
+      padding: 18px;
+      border: 1px solid #2d3748;
+    }
+    label { display: block; font-size: 0.85rem; color: var(--muted); margin-bottom: 6px; }
+    input, select {
+      width: 100%;
+      padding: 10px 12px;
+      border-radius: 8px;
+      border: 1px solid #334155;
+      background: #0f172a;
+      color: var(--text);
+      margin-bottom: 12px;
+    }
+    button {
+      background: var(--accent);
+      color: white;
+      border: none;
+      padding: 12px 18px;
+      border-radius: 8px;
+      cursor: pointer;
+      font-weight: 600;
+    }
+    button:disabled { opacity: 0.5; cursor: not-allowed; }
+    .progress {
+      height: 10px;
+      background: #1e293b;
+      border-radius: 999px;
+      overflow: hidden;
+      margin: 12px 0;
+    }
+    .progress > div {
+      height: 100%;
+      width: 0%;
+      background: linear-gradient(90deg, var(--accent), #6366f1);
+      transition: width 0.3s ease;
+    }
+    .log {
+      font-family: Consolas, monospace;
+      font-size: 12px;
+      background: #0b1220;
+      border-radius: 8px;
+      padding: 12px;
+      max-height: 320px;
+      overflow: auto;
+      white-space: pre-wrap;
+      color: #cbd5e1;
+    }
+    .badge {
+      display: inline-block;
+      padding: 4px 10px;
+      border-radius: 999px;
+      font-size: 12px;
+      background: #334155;
+    }
+    .badge.running { background: #1d4ed8; }
+    .badge.done { background: #166534; }
+    .queue-item { font-size: 13px; padding: 6px 0; border-bottom: 1px solid #243044; }
+    .queue-item.done { color: var(--ok); }
+    .queue-item.pending { color: var(--muted); }
+  </style>
+</head>
+<body>
+  <h1>Portal Cas — Extrato + Lotes de Faturamento</h1>
+  <p class="sub">
+  Rel. Pag. Prestador, Rel. Det. Lotes e XML de lote · pastas separadas · Playwright headless
+    <strong>Web Worker</strong>
+  </p>
+
+  <div class="grid">
+    <div class="card">
+      <label>Operadora</label>
+      <select id="company">
+        <option value="">Todas</option>
+      </select>
+
+      <label>Tipo</label>
+      <select id="tipo">
+        <option value="all">Tudo (3 pastas)</option>
+        <option value="extrato">Demonstrativos (pagamento + analise)</option>
+        <option value="pagamento">Demonstrativo de Pagamento</option>
+        <option value="analise">Demonstrativo de Analise de Conta</option>
+        <option value="faturamento">Faturamento (XML)</option>
+      </select>
+
+      <label>Data início (DD/MM/AAAA)</label>
+      <input id="inicio" value="01/01/2026" />
+
+      <label>Data fim (DD/MM/AAAA)</label>
+      <input id="fim" value="31/07/2026" />
+
+      <button id="startBtn">Iniciar download em segundo plano</button>
+      <p style="margin-top:12px"><span id="statusBadge" class="badge">Parado</span></p>
+      <div class="progress"><div id="bar"></div></div>
+      <div id="progressText" class="sub" style="margin:0">0 / 0 tarefas planejadas</div>
+    </div>
+
+    <div class="card">
+      <strong>Fila (Worker)</strong>
+      <div id="queue" style="margin-top:10px; max-height:280px; overflow:auto"></div>
+    </div>
+  </div>
+
+  <div class="card" style="max-width:1100px; margin-top:16px">
+    <strong>Log do servidor</strong>
+    <div id="log" class="log" style="margin-top:10px">Aguardando...</div>
+  </div>
+
+  <script type="module">
+    const worker = new Worker('./worker.js', { type: 'module' });
+
+    const companyEl = document.getElementById('company');
+    const tipoEl = document.getElementById('tipo');
+    const inicioEl = document.getElementById('inicio');
+    const fimEl = document.getElementById('fim');
+    const startBtn = document.getElementById('startBtn');
+    const bar = document.getElementById('bar');
+    const progressText = document.getElementById('progressText');
+    const queueEl = document.getElementById('queue');
+    const logEl = document.getElementById('log');
+    const statusBadge = document.getElementById('statusBadge');
+
+    let pollTimer = null;
+
+    async function loadOperadoras() {
+      const res = await fetch('/api/operadoras');
+      const data = await res.json();
+      for (const op of data.operadoras || []) {
+        const opt = document.createElement('option');
+        opt.value = op.id;
+        opt.textContent = op.name;
+        companyEl.appendChild(opt);
+      }
+    }
+
+    function renderQueue(items) {
+      queueEl.innerHTML = items
+        .map(
+          (it) =>
+            `<div class="queue-item ${it.status}">${it.status === 'done' ? '✓' : '○'} ${it.label}</div>`
+        )
+        .join('');
+    }
+
+    worker.onmessage = (ev) => {
+      const { type, payload } = ev.data;
+      if (type === 'queue') renderQueue(payload);
+      if (type === 'progress') {
+        bar.style.width = `${payload.percent}%`;
+        progressText.textContent = `${payload.done} / ${payload.total} tarefas planejadas`;
+      }
+    };
+
+    async function pollStatus() {
+      try {
+        const res = await fetch('/api/status');
+        const data = await res.json();
+        logEl.textContent = data.logTail || '(sem log ainda)';
+
+        if (data.running) {
+          statusBadge.textContent = 'Executando (headless)...';
+          statusBadge.className = 'badge running';
+          startBtn.disabled = true;
+        } else {
+          statusBadge.textContent = data.exitCode === 0 ? 'Concluido' : data.exitCode != null ? 'Finalizado com erros' : 'Parado';
+          statusBadge.className = 'badge ' + (data.exitCode === 0 ? 'done' : '');
+          startBtn.disabled = false;
+          if (data.exitCode != null && pollTimer) {
+            clearInterval(pollTimer);
+            pollTimer = null;
+            worker.postMessage({ type: 'complete' });
+          }
+        }
+      } catch (e) {
+        logEl.textContent = 'Erro ao consultar status: ' + e.message;
+      }
+    }
+
+    startBtn.addEventListener('click', async () => {
+      const body = {
+        inicio: inicioEl.value.trim(),
+        fim: fimEl.value.trim(),
+        tipo: tipoEl.value,
+      };
+      if (companyEl.value) body.company = companyEl.value;
+      else body.all = true;
+
+      const opsRes = await fetch('/api/operadoras');
+      const opsData = await opsRes.json();
+      const selected = companyEl.value
+        ? opsData.operadoras.filter((o) => o.id === companyEl.value)
+        : opsData.operadoras;
+
+      worker.postMessage({
+        type: 'buildQueue',
+        payload: { operadoras: selected, inicio: body.inicio, fim: body.fim, tipo: body.tipo },
+      });
+
+      await fetch('/api/run', {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify(body),
+      });
+
+      if (pollTimer) clearInterval(pollTimer);
+      pollTimer = setInterval(pollStatus, 2500);
+      pollStatus();
+    });
+
+    loadOperadoras();
+    pollStatus();
+  </script>
+</body>
+</html>

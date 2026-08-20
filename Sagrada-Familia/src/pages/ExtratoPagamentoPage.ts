@@ -7,11 +7,6 @@ import type { RelatorioConfig } from '../config/companies.js';
 import { logger } from '../utils/logger.js';
 import { sleep, sanitizeForFilename } from '../utils/retry.js';
 
-function parseBrDate(s: string): { day: number; month: number; year: number } {
-  const [d, m, y] = s.split('/').map(Number);
-  return { day: d, month: m - 1, year: y };
-}
-
 export class ExtratoPagamentoPage extends BasePage {
   private readonly relatorio: RelatorioConfig;
 
@@ -19,7 +14,6 @@ export class ExtratoPagamentoPage extends BasePage {
     dataInicio: '#dataInicioFiltro',
     dataFim: '#dataFimFiltro',
     pesquisar: 'a.btn[href*="fConsultar"], a.btn:has-text("Pesquisar")',
-    datepicker: '#ui-datepicker-div',
   };
 
   constructor(page: Page, relatorio: RelatorioConfig) {
@@ -55,25 +49,6 @@ export class ExtratoPagamentoPage extends BasePage {
     }
 
     await this.page.locator(this.selectors.dataInicio).waitFor({ state: 'visible', timeout: 30000 });
-  }
-
-  private async setDateViaPicker(inputSelector: string, dateBr: string): Promise<void> {
-    const { day, month, year } = parseBrDate(dateBr);
-    const input = this.page.locator(inputSelector);
-    await input.click();
-    await sleep(400);
-
-    const picker = this.page.locator(this.selectors.datepicker);
-    await picker.waitFor({ state: 'visible', timeout: 10000 });
-
-    await picker.locator('select.ui-datepicker-month').selectOption(String(month));
-    await sleep(200);
-    await picker.locator('select.ui-datepicker-year').selectOption(String(year));
-    await sleep(300);
-
-    const dayLink = picker.locator('a.ui-state-default').filter({ hasText: new RegExp(`^${day}$`) }).first();
-    await dayLink.click();
-    await sleep(300);
   }
 
   async setPeriodo(inicio: string, fim: string): Promise<void> {

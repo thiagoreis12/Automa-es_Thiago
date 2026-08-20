@@ -5,7 +5,9 @@
   "scripts": {
     "start": "node baixarDemonstrativoHapvida.js",
     "contar": "node contarProcessos.js",
-    "verificar": "node verificarDownloads.js"
+    "verificar": "node verificarDownloads.js",
+    "probe:rede": "node scripts/probeRedeDownload.js",
+    "test:api": "node scripts/testDownloadApi.js"
   },
   "dependencies": {
     "dotenv": "^17.4.2",

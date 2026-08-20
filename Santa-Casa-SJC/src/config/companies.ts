@@ -53,5 +53,11 @@ export function loadOperadoras(filePath: string = COMPANIES_FILE): Operadora[] {
 }
 
 export function getOperadoraById(list: Operadora[], id: string): Operadora | undefined {
-  return list.find((o) => o.id === id.toLowerCase());
+  const needle = id.trim().toLowerCase();
+  return list.find(
+    (o) =>
+      o.id.toLowerCase() === needle ||
+      o.name.toLowerCase() === needle ||
+      o.name.toLowerCase().replace(/\s+/g, '-') === needle.replace(/\s+/g, '-')
+  );
 }

@@ -35,3 +35,27 @@ export function slugPeriodo(inicio: string, fim: string): string {
   const s = (d: string) => d.replace(/\//g, '-');
   return `${s(inicio)}_a_${s(fim)}`;
 }
+
+/** Fatia o periodo em janelas mensais (Lotes de Faturamento). */
+export function fatiarPorMes(inicioBr: string, fimBr: string): JanelaDatas[] {
+  const out: JanelaDatas[] = [];
+  const start = parseBr(inicioBr);
+  const end = parseBr(fimBr);
+  let year = start.getFullYear();
+  let month = start.getMonth();
+
+  while (new Date(year, month, 1) <= end) {
+    const monthStart = new Date(year, month, 1);
+    const monthEnd = new Date(year, month + 1, 0);
+    const ini = monthStart < start ? start : monthStart;
+    const fim = monthEnd > end ? end : monthEnd;
+    if (ini <= fim) out.push({ inicio: fmtBr(ini), fim: fmtBr(fim) });
+    month += 1;
+    if (month > 11) {
+      month = 0;
+      year += 1;
+    }
+  }
+
+  return out;
+}

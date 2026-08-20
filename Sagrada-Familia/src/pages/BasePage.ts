@@ -1,10 +1,40 @@
 import type { Page } from 'playwright';
+import { sleep } from '../utils/retry.js';
+
+function parseBrDate(s: string): { day: number; month: number; year: number } {
+  const [d, m, y] = s.split('/').map(Number);
+  return { day: d, month: m - 1, year: y };
+}
 
 export abstract class BasePage {
   protected readonly page: Page;
+  protected readonly datepicker = '#ui-datepicker-div';
 
   protected constructor(page: Page) {
     this.page = page;
+  }
+
+  /** Abre o datepicker jQuery UI e escolhe dia/mes/ano pelos selects. */
+  protected async setDateViaPicker(inputSelector: string, dateBr: string): Promise<void> {
+    const { day, month, year } = parseBrDate(dateBr);
+    const input = this.page.locator(inputSelector);
+    await input.click();
+    await sleep(400);
+
+    const picker = this.page.locator(this.datepicker);
+    await picker.waitFor({ state: 'visible', timeout: 10000 });
+
+    await picker.locator('select.ui-datepicker-month').selectOption(String(month));
+    await sleep(200);
+    await picker.locator('select.ui-datepicker-year').selectOption(String(year));
+    await sleep(300);
+
+    const dayLink = picker
+      .locator('a.ui-state-default')
+      .filter({ hasText: new RegExp(`^${day}$`) })
+      .first();
+    await dayLink.click();
+    await sleep(300);
   }
 
   protected async waitAndClick(selector: string, timeout = 30000): Promise<void> {
@@ -34,8 +64,6 @@ export abstract class BasePage {
 
   /** Fecha modais jQuery UI / avisos que bloqueiam cliques apos login. */
   protected async dismissOverlays(): Promise<void> {
-    const { sleep } = await import('../utils/retry.js');
-
     for (let round = 0; round < 5; round++) {
       await this.page.keyboard.press('Escape').catch(() => {});
 

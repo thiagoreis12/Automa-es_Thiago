@@ -103,18 +103,18 @@ async function downloadLote(sisAmilPage, frame, destDir, lote, loteId, operadora
 
   for (let attempt = 1; attempt <= maxAttempts; attempt += 1) {
     try {
-      await frameUtils.gotoWithRetry(frame, lote.absoluteUrl);
-      // A barra de ferramentas (ícone XML) carrega num frame separado e às vezes atrasa.
-      await frameUtils.findFrameWithSelector(sisAmilPage, selectors.gerarXmlIcon, 45000);
-      await sisAmilPage.waitForTimeout(800);
-
-      await downloadUtils.downloadViaAction({
+      await downloadUtils.downloadXmlViaAction({
         page: sisAmilPage,
         context: sisAmilPage.context(),
         destDir,
         filename: `lote-${loteId}.xml`,
-        triggerAction: () =>
-          frameUtils.clickInAnyFrame(sisAmilPage, selectors.gerarXmlIcon, { timeout: 45000 }),
+        loteUrl: lote.absoluteUrl,
+        triggerAction: async () => {
+          await frameUtils.gotoWithRetry(frame, lote.absoluteUrl);
+          await frameUtils.findFrameWithSelector(sisAmilPage, selectors.gerarXmlIcon, 45000);
+          await sisAmilPage.waitForTimeout(800);
+          await frameUtils.clickInAnyFrame(sisAmilPage, selectors.gerarXmlIcon, { timeout: 45000 });
+        },
       });
       state.markDownloaded(STATE_KEY, loteId);
       return;

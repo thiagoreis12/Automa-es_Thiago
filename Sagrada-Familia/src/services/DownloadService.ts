@@ -1,19 +1,23 @@
 import { browserManager } from '../browser/BrowserManager.js';
-import { config, getPeriodoFromEnv } from '../config/index.js';
+import { config, getPeriodoFromEnv, garantirPastaFaturamento } from '../config/index.js';
 import type { Operadora, Unidade } from '../config/companies.js';
 import { getRelatorio } from '../config/companies.js';
 import { LoginPage } from '../pages/LoginPage.js';
 import { ExtratoPagamentoPage } from '../pages/ExtratoPagamentoPage.js';
-import { fatiarPeriodo, slugPeriodo, type JanelaDatas } from '../utils/dateChunks.js';
+import { FaturamentoPage } from '../pages/FaturamentoPage.js';
+import { fatiarPeriodo, fatiarPorMes, slugPeriodo, type JanelaDatas } from '../utils/dateChunks.js';
+import type { TipoDownload } from '../utils/cli.js';
 import { logger } from '../utils/logger.js';
-import { sleep } from '../utils/retry.js';
+import { sleep, sanitizeForFilename } from '../utils/retry.js';
 
 export interface JobResult {
   operadora: string;
   unidade: string;
+  tipo: 'extrato' | 'faturamento';
   janela: JanelaDatas;
   ok: boolean;
   arquivo?: string;
+  arquivos?: string[];
   erro?: string;
 }
 
@@ -24,21 +28,29 @@ export interface RunSummary {
   periodo: { inicio: string; fim: string };
 }
 
+function querExtrato(tipo: TipoDownload): boolean {
+  return tipo === 'all' || tipo === 'extrato';
+}
+
+function querFaturamento(tipo: TipoDownload): boolean {
+  return tipo === 'all' || tipo === 'faturamento';
+}
+
 export class DownloadService {
   async processUnidade(
     operadora: Operadora,
     unidade: Unidade,
     inicio: string,
-    fim: string
+    fim: string,
+    tipo: TipoDownload
   ): Promise<JobResult[]> {
-    const janelas = fatiarPeriodo(inicio, fim, config.maxDiasJanela);
     const results: JobResult[] = [];
 
     if (!operadora.portalUrl) {
       throw new Error(`portalUrl nao configurada para ${operadora.name}`);
     }
 
-    logger.info(`\n--- ${operadora.name} / ${unidade.id} (${janelas.length} janela(s)) ---`);
+    logger.info(`\n--- ${operadora.name} / ${unidade.id} ---`);
 
     const page = await browserManager.init();
 
@@ -48,60 +60,123 @@ export class DownloadService {
       const loginPage = new LoginPage(page);
       const loginOk = await loginPage.performLogin(operadora.usuario, operadora.senha, unidade);
       if (!loginOk) {
-        for (const janela of janelas) {
-          results.push({
-            operadora: operadora.name,
-            unidade: unidade.id,
-            janela,
-            ok: false,
-            erro: 'Falha no login',
-          });
-        }
+        results.push({
+          operadora: operadora.name,
+          unidade: unidade.id,
+          tipo: querFaturamento(tipo) && !querExtrato(tipo) ? 'faturamento' : 'extrato',
+          janela: { inicio, fim },
+          ok: false,
+          erro: 'Falha no login',
+        });
         return results;
       }
 
       const unidadeOk = await loginPage.selectUnidade(unidade.match);
       if (!unidadeOk) {
-        for (const janela of janelas) {
-          results.push({
-            operadora: operadora.name,
-            unidade: unidade.id,
-            janela,
-            ok: false,
-            erro: `Unidade nao encontrada: ${unidade.match}`,
-          });
-        }
+        results.push({
+          operadora: operadora.name,
+          unidade: unidade.id,
+          tipo: querFaturamento(tipo) && !querExtrato(tipo) ? 'faturamento' : 'extrato',
+          janela: { inicio, fim },
+          ok: false,
+          erro: `Unidade nao encontrada: ${unidade.match}`,
+        });
         return results;
       }
 
-      const extratoPage = new ExtratoPagamentoPage(page, getRelatorio(operadora));
-      await extratoPage.navigateToExtrato();
-
-      for (const janela of janelas) {
+      if (querExtrato(tipo)) {
+        const janelas = fatiarPeriodo(inicio, fim, config.maxDiasJanela);
         try {
-          logger.info(`Janela ${janela.inicio} -> ${janela.fim}`);
-          const ok = await extratoPage.processJanela(operadora.name, unidade.id, janela.inicio, janela.fim);
-          results.push({
-            operadora: operadora.name,
-            unidade: unidade.id,
-            janela,
-            ok,
-            erro: ok ? undefined : 'Sem arquivo / download falhou',
-          });
+          const extratoPage = new ExtratoPagamentoPage(page, getRelatorio(operadora));
+          await extratoPage.navigateToExtrato();
+
+          for (const janela of janelas) {
+            try {
+              logger.info(`Extrato ${janela.inicio} -> ${janela.fim}`);
+              const ok = await extratoPage.processJanela(
+                operadora.name,
+                unidade.id,
+                janela.inicio,
+                janela.fim
+              );
+              results.push({
+                operadora: operadora.name,
+                unidade: unidade.id,
+                tipo: 'extrato',
+                janela,
+                ok,
+                erro: ok ? undefined : 'Sem arquivo / download falhou',
+              });
+            } catch (error) {
+              const msg = error instanceof Error ? error.message : String(error);
+              logger.error(`Erro no extrato ${janela.inicio}-${janela.fim}: ${msg}`);
+              await browserManager.screenshot(`erro-extrato-${operadora.id}-${unidade.id}`);
+              results.push({
+                operadora: operadora.name,
+                unidade: unidade.id,
+                tipo: 'extrato',
+                janela,
+                ok: false,
+                erro: msg,
+              });
+            }
+            await sleep(1000);
+          }
         } catch (error) {
           const msg = error instanceof Error ? error.message : String(error);
-          logger.error(`Erro na janela ${janela.inicio}-${janela.fim}: ${msg}`);
-          await browserManager.screenshot(`erro-${operadora.id}-${unidade.id}`);
+          logger.warn(`Extrato de Pagamento indisponivel: ${msg}`);
           results.push({
             operadora: operadora.name,
             unidade: unidade.id,
-            janela,
+            tipo: 'extrato',
+            janela: { inicio, fim },
             ok: false,
             erro: msg,
           });
         }
+      }
 
-        await sleep(1000);
+      if (querFaturamento(tipo)) {
+        garantirPastaFaturamento(
+          sanitizeForFilename(operadora.name),
+          sanitizeForFilename(unidade.id)
+        );
+        const meses = fatiarPorMes(inicio, fim);
+        const fatPage = new FaturamentoPage(page);
+        await fatPage.navigateToFaturamento();
+
+        for (const janela of meses) {
+          try {
+            logger.info(`Faturamento ${janela.inicio} -> ${janela.fim}`);
+            const arquivos = await fatPage.processJanela(
+              operadora.name,
+              unidade.id,
+              janela.inicio,
+              janela.fim
+            );
+            results.push({
+              operadora: operadora.name,
+              unidade: unidade.id,
+              tipo: 'faturamento',
+              janela,
+              ok: true,
+              arquivos,
+            });
+          } catch (error) {
+            const msg = error instanceof Error ? error.message : String(error);
+            logger.error(`Erro no faturamento ${janela.inicio}-${janela.fim}: ${msg}`);
+            await browserManager.screenshot(`erro-fat-${operadora.id}-${unidade.id}`);
+            results.push({
+              operadora: operadora.name,
+              unidade: unidade.id,
+              tipo: 'faturamento',
+              janela,
+              ok: false,
+              erro: msg,
+            });
+          }
+          await sleep(1000);
+        }
       }
     } finally {
       await browserManager.close();
@@ -110,33 +185,44 @@ export class DownloadService {
     return results;
   }
 
-  async processOperadora(operadora: Operadora, inicio: string, fim: string): Promise<JobResult[]> {
+  async processOperadora(
+    operadora: Operadora,
+    inicio: string,
+    fim: string,
+    tipo: TipoDownload
+  ): Promise<JobResult[]> {
     if (!operadora.usuario || !operadora.senha) {
       logger.warn(`Pulando ${operadora.name}: credenciais nao configuradas`);
       return [];
     }
     const all: JobResult[] = [];
     for (const unidade of operadora.unidades) {
-      const partial = await this.processUnidade(operadora, unidade, inicio, fim);
+      const partial = await this.processUnidade(operadora, unidade, inicio, fim, tipo);
       all.push(...partial);
       await sleep(3000);
     }
     return all;
   }
 
-  async run(operadoras: Operadora[], inicio?: string, fim?: string): Promise<RunSummary> {
+  async run(
+    operadoras: Operadora[],
+    inicio?: string,
+    fim?: string,
+    tipo: TipoDownload = 'all'
+  ): Promise<RunSummary> {
     const periodo = getPeriodoFromEnv();
     const ini = inicio || periodo.inicio;
     const end = fim || periodo.fim;
 
     logger.info(`Periodo global: ${ini} -> ${end} (${slugPeriodo(ini, end)})`);
+    logger.info(`Tipo: ${tipo}`);
 
     const falhas: JobResult[] = [];
     let ok = 0;
     let total = 0;
 
     for (const operadora of operadoras) {
-      const results = await this.processOperadora(operadora, ini, end);
+      const results = await this.processOperadora(operadora, ini, end, tipo);
       for (const r of results) {
         total++;
         if (r.ok) ok++;
