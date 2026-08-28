@@ -1,6 +1,12 @@
 import 'dotenv/config';
 import * as path from 'path';
 
+function resolveDownloadsDir(): string {
+  const env = process.env.DOWNLOADS_DIR?.trim();
+  if (!env) return path.join(process.cwd(), 'downloads');
+  return path.isAbsolute(env) ? env : path.join(process.cwd(), env);
+}
+
 export const config = {
   env: process.env.NODE_ENV || 'development',
 
@@ -17,7 +23,7 @@ export const config = {
 
   paths: {
     logs: path.join(process.cwd(), 'logs'),
-    downloads: path.join(process.cwd(), 'downloads'),
+    downloads: resolveDownloadsDir(),
     screenshots: path.join(process.cwd(), 'screenshots'),
   },
 

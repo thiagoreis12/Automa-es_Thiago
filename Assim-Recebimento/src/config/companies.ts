@@ -1,5 +1,5 @@
 import { existsSync, readFileSync } from 'fs';
-import { join } from 'path';
+import { isAbsolute, join } from 'path';
 import { logger } from '../utils/logger.js';
 
 /**
@@ -27,7 +27,11 @@ interface CompanyFileEntry {
 
 const companiesMap = new Map<string, Company>();
 
-export const COMPANIES_FILE = join(process.cwd(), 'companies.local.json');
+export const COMPANIES_FILE = process.env.COMPANIES_FILE
+  ? isAbsolute(process.env.COMPANIES_FILE)
+    ? process.env.COMPANIES_FILE
+    : join(process.cwd(), process.env.COMPANIES_FILE)
+  : join(process.cwd(), 'companies.local.json');
 
 function derivarId(name: string): string {
   return name.toLowerCase().replace(/\s+/g, '');

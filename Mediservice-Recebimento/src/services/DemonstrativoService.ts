@@ -6,6 +6,7 @@ import { decryptMediserviceAES, parseMediserviceKeyResponse } from './Mediservic
 import { mediserviceApi } from './MediserviceApi.js';
 import * as fs from 'fs';
 import * as path from 'path';
+import { config } from '@config/index.js';
 
 interface DownloadResult {
   success: boolean;
@@ -94,7 +95,7 @@ export class DemonstrativoService {
     nomeEmpresa: string
   ): DownloadResult {
     const nomeEmpresaSafe = sanitizeForFilename(nomeEmpresa);
-    const downloadDir = path.join(process.cwd(), 'downloads', nomeEmpresaSafe, 'Pagamento');
+    const downloadDir = path.join(config.downloadsDir, nomeEmpresaSafe, 'Pagamento');
     if (!fs.existsSync(downloadDir)) {
       fs.mkdirSync(downloadDir, { recursive: true });
     }
@@ -523,7 +524,7 @@ export class DemonstrativoService {
           // no mesmo dia. Sanitiza o nome pois pode conter "/" e espacos, que
           // quebrariam o path.join com ENOENT.
           const nomeEmpresaSafe = sanitizeForFilename(nomeEmpresa);
-          const downloadDir = path.join(process.cwd(), 'downloads', nomeEmpresaSafe, 'Analise');
+          const downloadDir = path.join(config.downloadsDir, nomeEmpresaSafe, 'Analise');
           if (!fs.existsSync(downloadDir)) {
             fs.mkdirSync(downloadDir, { recursive: true });
           }

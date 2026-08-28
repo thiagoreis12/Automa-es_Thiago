@@ -6,12 +6,10 @@ const { runWithMonthlyRelogin } = require('./core/monthlySession');
 
 const dateUtils = require('./core/dateUtils');
 
-const CLINICS_FILE = path.join(
-  __dirname,
-  '..',
-  'config',
-  process.env.CLINICS_FILE || 'clinics.pronto-baby.local.json'
-);
+const clinicsEnv = process.env.CLINICS_FILE || 'clinics.pronto-baby.local.json';
+const CLINICS_FILE = path.isAbsolute(clinicsEnv)
+  ? clinicsEnv
+  : path.join(__dirname, '..', 'config', clinicsEnv);
 
 function parseExtraArgs() {
   const extras = process.argv.slice(3).map((a) => (a || '').trim());

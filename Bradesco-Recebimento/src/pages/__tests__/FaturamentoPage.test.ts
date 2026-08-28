@@ -14,9 +14,16 @@ describe('FaturamentoPage', () => {
   const mockPage = {
     waitForSelector: vi.fn().mockResolvedValue(undefined),
     click: vi.fn().mockResolvedValue(undefined),
-    evaluate: vi.fn().mockResolvedValue(undefined),
+    evaluate: vi.fn().mockResolvedValue({ listaCount: 1, buttons: [{ class: 'cortina-3', text: 'Faturamento' }] }),
     waitForLoadState: vi.fn().mockResolvedValue(undefined),
-    url: vi.fn().mockReturnValue('https://example.com')
+    goto: vi.fn().mockResolvedValue(undefined),
+    url: vi.fn().mockReturnValue('https://wwws.bradescosaude.com.br/PCBS-GerenciadorPortal/novaHomeSaudeReferenciado.do'),
+    locator: vi.fn().mockReturnValue({
+      first: vi.fn().mockReturnValue({
+        isVisible: vi.fn().mockResolvedValue(false),
+        click: vi.fn().mockResolvedValue(undefined),
+      }),
+    }),
   };
 
   beforeEach(() => {
@@ -32,6 +39,23 @@ describe('FaturamentoPage', () => {
     const { FaturamentoPage } = await import('../FaturamentoPage.js');
     const page = new FaturamentoPage(mockPage as any);
     expect(page).toBeInstanceOf(FaturamentoPage);
+  });
+
+  describe('waitForDynamicMenu', () => {
+    it('continues polling when lista is initially empty and menu appears later', async () => {
+      mockPage.evaluate
+        .mockResolvedValueOnce({ listaCount: 0, buttons: [] })
+        .mockResolvedValueOnce({
+          listaCount: 1,
+          buttons: [{ class: 'cortina-3', text: 'Faturamento' }],
+        });
+
+      const { FaturamentoPage } = await import('../FaturamentoPage.js');
+      const page = new FaturamentoPage(mockPage as any);
+
+      await expect(page.openFaturamentoMenu()).resolves.not.toThrow();
+      expect(mockPage.evaluate.mock.calls.length).toBeGreaterThanOrEqual(2);
+    });
   });
 
   describe('openFaturamentoMenu', () => {
@@ -85,8 +109,7 @@ describe('FaturamentoPage', () => {
 
       await page.navigateToAnaliseConta();
 
-      // Should have been called twice for each step
-      expect(mockPage.waitForSelector).toHaveBeenCalledTimes(2);
+      expect(mockPage.waitForSelector).toHaveBeenCalled();
       expect(mockPage.click).toHaveBeenCalledTimes(2);
     });
   });

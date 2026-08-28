@@ -5,6 +5,13 @@ import { fileURLToPath } from 'url';
 const __filename = fileURLToPath(import.meta.url);
 const __dirname = path.dirname(__filename);
 
+function resolveDownloadsDir(): string {
+  const env = process.env.DOWNLOADS_DIR?.trim();
+  const root = path.resolve(__dirname, '../..');
+  if (!env) return path.join(root, 'downloads');
+  return path.isAbsolute(env) ? env : path.join(root, env);
+}
+
 export const config = {
   env: process.env.NODE_ENV || 'development',
 
@@ -21,7 +28,7 @@ export const config = {
 
   paths: {
     root: path.resolve(__dirname, '../..'),
-    downloads: path.resolve(__dirname, '../../downloads'),
+    downloads: resolveDownloadsDir(),
     logs: path.resolve(__dirname, '../../logs'),
     screenshots: path.resolve(__dirname, '../../screenshots'),
   },

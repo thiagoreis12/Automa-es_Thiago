@@ -155,7 +155,8 @@ class BradescoBot {
   /**
    * Processa uma empresa: login -> lista protocolos -> baixa XML
    */
-  async processCompany(company: Company): Promise<void> {
+  async processCompany(company: Company): Promise<boolean> {
+    let success = false;
     try {
       logger.info('-'.repeat(50));
       logger.info(`Processando: ${company.name}`);
@@ -172,19 +173,24 @@ class BradescoBot {
       await this.init();
       await this.accessLogin();
 
-      if (!this.page) return;
+      if (!this.page) return false;
 
       logEtapa(1, TOTAL_ETAPAS, `Login no portal — ${company.name}`);
       const loggedIn = await this.loginService.loginWithRetry(this.page, company);
 
       if (!loggedIn) {
         logger.error(`${company.name} - Falha no login`);
-        return;
+        return false;
       }
 
       // Listar protocolos do periodo (tambem captura os cdReferencia do portal)
       logEtapa(2, TOTAL_ETAPAS, `Listando protocolos do período — ${company.name}`);
       const protocolos = await this.listarProtocolos();
+
+      if (this.currentCompany.cdReferencia.length === 0) {
+        logger.error(`${company.name} - Nenhum cdReferencia disponivel apos listar protocolos`);
+        return false;
+      }
 
       // (1) XML da ANALISE DE CONTA MEDICA — por protocolo (precisa do nroControle)
       logEtapa(3, TOTAL_ETAPAS, `Baixando XML de conta médica (${protocolos.length} protocolo(s)) — ${company.name}`);
@@ -193,14 +199,14 @@ class BradescoBot {
       } else {
         const numeroControle = this.numeroControleCapture?.get();
         if (!numeroControle) {
-          logger.error(`${company.name} - nroControle nao capturado; XML de conta medica pulado`);
+          logger.error(`${company.name} - nroControle nao capturado; XML de conta medica obrigatorio quando ha protocolos`);
           await browserManager.screenshot(`sem-nrocontrole-${company.id}.png`);
-        } else {
-          const xmlService = new XmlDownloadService(apiClient, numeroControle);
-          const resultados = await xmlService.baixarLista(protocolos, nomeEmpresa);
-          const totalXml = resultados.reduce((acc, r) => acc + r.arquivos.length, 0);
-          logger.info(`${company.name}: ${totalXml} XML de conta medica de ${protocolos.length} protocolos`);
+          return false;
         }
+        const xmlService = new XmlDownloadService(apiClient, numeroControle);
+        const resultados = await xmlService.baixarLista(protocolos, nomeEmpresa);
+        const totalXml = resultados.reduce((acc, r) => acc + r.arquivos.length, 0);
+        logger.info(`${company.name}: ${totalXml} XML de conta medica de ${protocolos.length} protocolos`);
       }
 
       // (2) XML do DEMONSTRATIVO DE PAGAMENTO — por competencia/quinzena/operadora
@@ -218,6 +224,8 @@ class BradescoBot {
         logger.info('─'.repeat(50));
         logger.info(`${company.name}: ${totalDp} XML de demonstrativo de pagamento`);
       }
+
+      success = true;
     } catch (error) {
       logger.error(`${company.name} - Erro: ${error instanceof Error ? error.message : error}`);
       await browserManager.screenshot(`error-${company.id}.png`);
@@ -228,6 +236,8 @@ class BradescoBot {
         logger.info('Browser mantido aberto para visualizacao (modo desenvolvimento)');
       }
     }
+
+    return success;
   }
 
   /**
@@ -287,16 +297,22 @@ class BradescoBot {
 
       logger.info(`Empresas a processar: ${companiesToProcess.map(c => c.name).join(', ')}`);
 
+      let hadFailure = false;
       for (let i = 0; i < companiesToProcess.length; i++) {
         if (i > 0) {
           logger.info('Aguardando 10s antes de processar proxima empresa...');
           await new Promise(resolve => setTimeout(resolve, 10000));
         }
 
-        await this.processCompany(companiesToProcess[i]);
+        const ok = await this.processCompany(companiesToProcess[i]);
+        if (!ok) hadFailure = true;
       }
 
       logger.info('='.repeat(50));
+      if (hadFailure) {
+        logger.error('Processamento concluido com falhas.');
+        process.exit(1);
+      }
       logger.info('Todas as empresas processadas!');
       logger.info('='.repeat(50));
     } catch (error) {

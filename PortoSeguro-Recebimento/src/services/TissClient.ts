@@ -9,7 +9,12 @@ const __filename = fileURLToPath(import.meta.url);
 const __dirname = path.dirname(__filename);
 
 const TISS_BASE_URL = 'https://www.saudeportomed.com.br/tiss3';
-const DOWNLOADS_DIR = path.resolve(__dirname, '../../downloads');
+function downloadsBase(): string {
+  const env = process.env.DOWNLOADS_DIR?.trim();
+  if (env) return path.isAbsolute(env) ? env : path.resolve(__dirname, '..', '..', env);
+  return path.resolve(__dirname, '../../downloads');
+}
+const DOWNLOADS_DIR = downloadsBase();
 
 export interface Protocolo {
   operadora: string;

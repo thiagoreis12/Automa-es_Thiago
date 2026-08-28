@@ -1,5 +1,5 @@
 import { existsSync, readFileSync } from 'fs';
-import { join } from 'path';
+import { isAbsolute, join } from 'path';
 import { logger } from '../utils/logger.js';
 
 /** Acesso ao portal Leve Saude (Solus). Login = usuario + senha do prestador. */
@@ -10,7 +10,11 @@ export interface Acesso {
   senha: string;
 }
 
-export const COMPANIES_FILE = join(process.cwd(), 'companies.local.json');
+export const COMPANIES_FILE = process.env.COMPANIES_FILE
+  ? isAbsolute(process.env.COMPANIES_FILE)
+    ? process.env.COMPANIES_FILE
+    : join(process.cwd(), process.env.COMPANIES_FILE)
+  : join(process.cwd(), 'companies.local.json');
 
 function derivarId(usuario: string, name: string): string {
   const base = (usuario || name || '').toLowerCase().replace(/[^a-z0-9]+/g, '-').replace(/^-|-$/g, '');

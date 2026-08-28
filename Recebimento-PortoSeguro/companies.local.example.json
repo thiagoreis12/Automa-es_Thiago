@@ -1,0 +1,20 @@
+[
+  {
+    "login": "CPF_OU_LOGIN_DO_PORTAL",
+    "password": "SENHA_DO_PORTAL",
+    "prestadores": [
+      {
+        "name": "NOME DO PRESTADOR 1",
+        "providerCode": "CODIGO_DO_PRESTADOR_1",
+        "cnpj": "SOMENTE_DIGITOS",
+        "cnes": "OPCIONAL"
+      },
+      {
+        "name": "NOME DO PRESTADOR 2",
+        "providerCode": "CODIGO_DO_PRESTADOR_2",
+        "cnpj": "SOMENTE_DIGITOS",
+        "cnes": "OPCIONAL"
+      }
+    ]
+  }
+]

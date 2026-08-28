@@ -18,6 +18,11 @@ export const config = {
   rootDir,
   logsDir: path.join(rootDir, 'logs'),
   screenshotsDir: path.join(rootDir, 'screenshots'),
+  downloadsDir: (() => {
+    const env = process.env.DOWNLOADS_DIR?.trim();
+    if (!env) return path.join(rootDir, 'downloads');
+    return path.isAbsolute(env) ? env : path.join(rootDir, env);
+  })(),
 
   // Browser
   browser: {

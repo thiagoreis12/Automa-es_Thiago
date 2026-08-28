@@ -96,8 +96,11 @@ export function parseCliArgs(): Company[] | null {
 
   const companyArg = args.find(a => a.startsWith('--company=') || a.startsWith('-c='));
   if (companyArg) {
-    const ids = companyArg.split('=')[1].split(',');
-    return configuredCompanies.filter(c => ids.includes(c.id));
+    const ids = companyArg
+      .split('=')[1]
+      .split(',')
+      .map((id) => id.trim().replace(/^["']|["']$/g, '').toLowerCase());
+    return configuredCompanies.filter((c) => ids.includes(c.id));
   }
 
   const companyId = args[0]?.toLowerCase();

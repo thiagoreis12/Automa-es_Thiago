@@ -5,6 +5,12 @@ const rootDir = process.cwd();
 
 dotenv.config({ path: path.join(rootDir, '.env') });
 
+function resolveDownloadsDir(): string {
+  const env = process.env.DOWNLOADS_DIR?.trim();
+  if (!env) return path.join(rootDir, 'downloads');
+  return path.isAbsolute(env) ? env : path.join(rootDir, env);
+}
+
 /**
  * Configuracoes centralizadas da aplicacao
  */
@@ -16,8 +22,8 @@ export const config = {
   // Diretorios
   rootDir,
   logsDir: path.join(rootDir, 'logs'),
-  downloadsDir: path.join(rootDir, 'downloads'),
-  protocolosDir: path.join(rootDir, 'downloads', 'Protocolos'),
+  downloadsDir: resolveDownloadsDir(),
+  protocolosDir: path.join(resolveDownloadsDir(), 'Protocolos'),
   screenshotsDir: path.join(rootDir, 'screenshots'),
 
   // Browser

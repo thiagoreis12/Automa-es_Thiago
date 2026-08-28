@@ -46,7 +46,16 @@ const config = {
   downloadLayout: 'byOperadora',
 
   paths: {
-    downloadsDir: path.join(ROOT, 'downloads'),
+    downloadsRoot: (() => {
+      const env = process.env.DOWNLOADS_DIR?.trim();
+      if (!env) return path.join(ROOT, 'downloads');
+      return path.isAbsolute(env) ? env : path.join(ROOT, env);
+    })(),
+    downloadsDir: (() => {
+      const env = process.env.DOWNLOADS_DIR?.trim();
+      if (!env) return path.join(ROOT, 'downloads');
+      return path.isAbsolute(env) ? env : path.join(ROOT, env);
+    })(),
     stateDir: path.join(ROOT, 'state'),
     logsDir: path.join(ROOT, 'logs'),
     contaMedicaDir: path.join(ROOT, 'downloads', 'Demonstrativo de Conta'),
@@ -73,7 +82,8 @@ function configureForClinic(clinic) {
   // downloads/{Clínica}/{Convênio}/{Demonstrativo}/[{Operadora}/]
   const clinicFolder = clinic.folderName || clinic.name;
   const convenioFolder = clinic.convenio || 'Amil';
-  const clinicRoot = path.join(ROOT, 'downloads', clinicFolder, convenioFolder);
+  const baseDownloads = config.paths.downloadsRoot;
+  const clinicRoot = path.join(baseDownloads, clinicFolder, convenioFolder);
   config.paths.downloadsDir = clinicRoot;
   config.paths.contaMedicaDir = path.join(clinicRoot, 'Demonstrativo de Conta');
   config.paths.pagamentoDir = path.join(clinicRoot, 'Demonstrativo de Pagamento');
