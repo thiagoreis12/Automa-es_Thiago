@@ -1,5 +1,5 @@
 import readline from 'readline';
-import { getAllCompanies, getConfiguredCompanies } from '../config/companies.js';
+import { COMPANIES_FILE, getAllCompanies, getConfiguredCompanies } from '../config/companies.js';
 import { logger } from './logger.js';
 import type { Company } from '../types/index.js';
 
@@ -54,7 +54,7 @@ export async function showCompanyMenu(): Promise<Company[]> {
       // Todas as empresas
       if (choice === allCompanies.length + 1) {
         if (configuredCompanies.length === 0) {
-          logger.error('Nenhuma empresa configurada. Preencha as credenciais no .env');
+          logger.error(`Nenhuma empresa configurada. Preencha as credenciais em ${COMPANIES_FILE}`);
           resolve([]);
           return;
         }
@@ -67,7 +67,7 @@ export async function showCompanyMenu(): Promise<Company[]> {
         const selectedCompany = allCompanies[choice - 1];
 
         if (!selectedCompany.login || !selectedCompany.password) {
-          logger.error(`Empresa ${selectedCompany.name} nao tem credenciais configuradas no .env`);
+          logger.error(`Empresa ${selectedCompany.name} nao tem credenciais configuradas em ${COMPANIES_FILE}`);
           resolve([]);
           return;
         }

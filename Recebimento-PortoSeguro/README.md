@@ -27,7 +27,7 @@ cp .env.example .env
 
 ```env
 NODE_ENV=development
-HEADLESS=true
+HEADLESS=false
 SLOW_MO=0
 TIMEOUT=30000
 
@@ -36,6 +36,9 @@ PERIODO=AUTO
 
 LOG_LEVEL=info
 ```
+
+O `.env.example` vem com `HEADLESS=false` para depurar com o navegador visível.
+Em produção ou CI, use `HEADLESS=true`.
 
 O portal filtra por **mês/ano** (`PERIODO=MM/YYYY`).
 
