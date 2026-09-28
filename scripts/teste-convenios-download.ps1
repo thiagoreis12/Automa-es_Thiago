@@ -6,6 +6,7 @@ param(
 )
 $ErrorActionPreference = 'Continue'
 $Root = Split-Path -Parent $PSScriptRoot
+node (Join-Path $PSScriptRoot 'limpar-logs.js')
 $TestRoot = Join-Path $Root 'teste-downloads'
 $LogDir = Join-Path $Root 'logs-teste-convenios'
 $CredDir = Join-Path $Root 'Pronto Baby\credenciais'

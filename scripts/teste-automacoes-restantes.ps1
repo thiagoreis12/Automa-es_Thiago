@@ -5,6 +5,7 @@ param(
 )
 $ErrorActionPreference = 'Continue'
 $Root = Split-Path -Parent $PSScriptRoot
+node (Join-Path $PSScriptRoot 'limpar-logs.js')
 $LogDir = Join-Path $Root 'logs-teste-automacoes'
 New-Item -ItemType Directory -Force -Path $LogDir | Out-Null
 
