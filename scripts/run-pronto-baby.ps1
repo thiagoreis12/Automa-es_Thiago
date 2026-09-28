@@ -5,6 +5,7 @@
 # Uso: powershell -File scripts/run-pronto-baby.ps1
 $ErrorActionPreference = 'Continue'
 $Root = Split-Path -Parent $PSScriptRoot
+node (Join-Path $PSScriptRoot 'limpar-logs.js')
 $LogDir = Join-Path $Root 'logs-pronto-baby'
 $CredDir = Join-Path $Root 'Pronto Baby\credenciais'
 $StagingRoot = Join-Path $Root 'Pronto Baby\downloads'

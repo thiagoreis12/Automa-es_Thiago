@@ -1,6 +1,7 @@
 # Downloads Santa Casa de Cruzeiro - Jul/2025 a Jul/2026
 $ErrorActionPreference = 'Continue'
 $Root = Split-Path -Parent $PSScriptRoot
+node (Join-Path $PSScriptRoot 'limpar-logs.js')
 $LogDir = Join-Path $Root 'logs-cruzeiro'
 New-Item -ItemType Directory -Force -Path $LogDir | Out-Null
 
