@@ -3,6 +3,7 @@
   "private": true,
   "description": "Download de XMLs de Produção | Demonstrativo no portal Hapvida/GNDI (portalprestador.gndi.com.br)",
   "scripts": {
+    "prestart": "node ../scripts/limpar-logs.js --aqui",
     "start": "node baixarDemonstrativoHapvida.js",
     "contar": "node contarProcessos.js",
     "verificar": "node verificarDownloads.js",

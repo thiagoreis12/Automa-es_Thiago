@@ -1,6 +1,13 @@
 // Configuração Camperj — Demonstrativo de Conta Médica e Demonstrativo de Pagamento Médico
 const path = require('path');
 require('dotenv').config({ path: path.join(__dirname, '.env') });
+const {
+  resolveDownloadsRoot,
+  PASTA_DEMONSTRATIVO_CONTA,
+  PASTA_DEMONSTRATIVO_PAGAMENTO,
+  resolveSubclinica,
+  joinClinica,
+} = require(path.join(__dirname, '..', 'lib', 'clinicaDownloads.js'));
 
 const USUARIO = process.env.CAMPERJ_USUARIO || '';
 const SENHA = process.env.CAMPERJ_SENHA || '';
@@ -34,7 +41,7 @@ function mesDentroDoPeriodo(mm, yyyy) {
   return idx >= MES_INICIAL_IDX && idx <= MES_FINAL_IDX;
 }
 
-const PASTA_SAIDA = process.env.CAMPERJ_PASTA_SAIDA || path.join(__dirname, 'downloads');
+const PASTA_SAIDA = process.env.CAMPERJ_PASTA_SAIDA || resolveDownloadsRoot(__dirname);
 const PASTA_DEBUG = path.join(__dirname, 'debug');
 const HEADLESS = process.env.CAMPERJ_HEADLESS ? process.env.CAMPERJ_HEADLESS !== 'false' : true;
 
@@ -51,8 +58,8 @@ const CONVENIO = 'Camperj';
 // downloads/{Clínica}/{Convênio}/Demonstrativo de Pagamento|Conta Médica/ — mesmo
 // padrão usado em todos os robôs dessa clínica.
 function pastaDemonstrativo(tipo) {
-  const nomeTipo = tipo === 'ContaMedica' ? 'Demonstrativo de Conta Médica' : 'Demonstrativo de Pagamento';
-  return path.join(PASTA_SAIDA, getClinica(), CONVENIO, nomeTipo);
+  const nomeTipo = tipo === 'ContaMedica' ? PASTA_DEMONSTRATIVO_CONTA : PASTA_DEMONSTRATIVO_PAGAMENTO;
+  return joinClinica(PASTA_SAIDA, getClinica(), CONVENIO, resolveSubclinica(), nomeTipo);
 }
 
 module.exports = {

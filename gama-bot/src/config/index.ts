@@ -1,5 +1,6 @@
 import 'dotenv/config';
 import path from 'node:path';
+import { createRequire } from 'module';
 
 const asBool = (value: string | undefined, fallback: boolean): boolean => {
   if (value === undefined) return fallback;
@@ -12,6 +13,9 @@ const asInt = (value: string | undefined, fallback: number): number => {
 };
 
 export const ROOT_DIR = path.resolve(process.cwd());
+
+const require = createRequire(path.join(process.cwd(), 'package.json'));
+const { resolveDownloadsRoot } = require(path.join(ROOT_DIR, '..', 'lib', 'clinicaDownloads.js'));
 
 export const env = {
   NODE_ENV: process.env.NODE_ENV ?? 'development',
@@ -41,8 +45,14 @@ export const dateRangeConfig = {
   final: process.env.DATE_FINAL ?? '06/2026',
 };
 
+function resolveDownloadsDir(): string {
+  const envDir = process.env.DOWNLOADS_DIR?.trim();
+  if (envDir) return path.isAbsolute(envDir) ? envDir : path.join(ROOT_DIR, envDir);
+  return resolveDownloadsRoot(ROOT_DIR);
+}
+
 export const dirs = {
-  downloads: path.join(ROOT_DIR, 'downloads'),
+  downloads: resolveDownloadsDir(),
   logs: path.join(ROOT_DIR, 'logs'),
   screenshots: path.join(ROOT_DIR, 'screenshots'),
 };

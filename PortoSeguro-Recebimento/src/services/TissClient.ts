@@ -4,15 +4,23 @@ import type { Page, Locator } from 'playwright';
 import { writeFileSync, mkdirSync, existsSync } from 'fs';
 import path from 'path';
 import { fileURLToPath } from 'url';
+import { createRequire } from 'module';
 
 const __filename = fileURLToPath(import.meta.url);
 const __dirname = path.dirname(__filename);
+const require = createRequire(import.meta.url);
+const botRoot = path.resolve(__dirname, '../..');
+const clinicaDownloads = require(path.join(botRoot, '..', 'lib', 'clinicaDownloads.js'));
+const { isForceRedownload } = require(path.join(botRoot, '..', 'lib', 'forceRedownload.js'));
 
 const TISS_BASE_URL = 'https://www.saudeportomed.com.br/tiss3';
+const OPERADORA = 'Porto Seguro';
+const LEGACY_LAYOUT = Boolean(process.env.DOWNLOADS_DIR?.trim());
+
 function downloadsBase(): string {
   const env = process.env.DOWNLOADS_DIR?.trim();
-  if (env) return path.isAbsolute(env) ? env : path.resolve(__dirname, '..', '..', env);
-  return path.resolve(__dirname, '../../downloads');
+  if (env) return path.isAbsolute(env) ? env : path.resolve(botRoot, env);
+  return clinicaDownloads.resolveDownloadsRoot(botRoot);
 }
 const DOWNLOADS_DIR = downloadsBase();
 
@@ -52,11 +60,17 @@ export class TissClient {
     this.empresaSubfolder = nomeEmpresa || '';
   }
 
-  // Diretorio efetivo de download da empresa atual (downloads/ + subpasta)
+  private clinicaFolder(): string {
+    const fromEnv = (process.env.CLINICA_PASTA || process.env.CLINICA || '').trim();
+    return fromEnv || this.empresaSubfolder || 'Fibroendoscopia';
+  }
+
+  // Diretorio efetivo: Arquivos_Dowloads_Clínicas/{clínica}/Porto Seguro/Demonstrativo de Conta
   private getEffectiveDownloadsDir(): string {
-    return this.empresaSubfolder
-      ? path.join(DOWNLOADS_DIR, this.empresaSubfolder)
-      : DOWNLOADS_DIR;
+    if (LEGACY_LAYOUT) {
+      return this.empresaSubfolder ? path.join(DOWNLOADS_DIR, this.empresaSubfolder) : DOWNLOADS_DIR;
+    }
+    return clinicaDownloads.pathDemonstrativoConta(this.clinicaFolder(), OPERADORA);
   }
 
   async extractCookiesFromBrowser(): Promise<void> {
@@ -624,9 +638,13 @@ export class TissClient {
     return this.getEffectiveDownloadsDir();
   }
 
-  // Pasta de PAGAMENTO da empresa: downloads/{nome}/Pagamento/
   private getPagamentoDir(): string {
-    const dir = path.join(this.getEffectiveDownloadsDir(), 'Pagamento');
+    const dir = LEGACY_LAYOUT
+      ? path.join(
+          this.empresaSubfolder ? path.join(DOWNLOADS_DIR, this.empresaSubfolder) : DOWNLOADS_DIR,
+          'Pagamento'
+        )
+      : clinicaDownloads.pathDemonstrativoPagamento(this.clinicaFolder(), OPERADORA);
     if (!existsSync(dir)) {
       mkdirSync(dir, { recursive: true });
     }
@@ -889,7 +907,7 @@ export class TissClient {
         const safeOper = operadoraText.replace(/[\\/:*?"<>|]/g, '-').replace(/\s+/g, '_').slice(0, 40);
         const filename = `pagamento_${safeOper}_${safeData}.xml`;
         const filepath = path.join(this.getPagamentoDir(), filename);
-        if (existsSync(filepath)) {
+        if (!isForceRedownload() && existsSync(filepath)) {
           logger.info(`  ⏭️ Pagamento ${data.text} já baixado (${filename})`);
           paths.push(filepath);
           continue;

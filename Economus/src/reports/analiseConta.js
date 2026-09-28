@@ -1,4 +1,5 @@
 const fs = require('fs');
+const { isForceRedownload } = require('../../../lib/forceRedownload.js');
 const path = require('path');
 const config = require('../../config/config');
 const logger = require('../utils/logger');
@@ -6,7 +7,7 @@ const downloadUtils = require('../core/downloadUtils');
 const select2 = require('../core/select2');
 const selectors = require('../selectors/demonstrativos.selectors');
 
-const DEMONSTRATIVO_LABEL = 'Demonstrativo de Analise de Conta';
+const DEMONSTRATIVO_LABEL = 'Demonstrativo de Conta';
 
 function analiseContaFilename(protocolo) {
   return `AnaliseConta_${protocolo}.xml`;
@@ -45,7 +46,7 @@ async function baixarProtocolo(page, context, operadoraText, protocolo, destDir)
   const filename = analiseContaFilename(protocolo);
   const destPath = path.join(destDir, filename);
 
-  if (fs.existsSync(destPath)) {
+  if (!isForceRedownload() && fs.existsSync(destPath)) {
     logger.info(`[Análise de Conta] ${operadoraText} - protocolo ${protocolo}: já baixado, pulando.`);
     return;
   }

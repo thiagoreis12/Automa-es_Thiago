@@ -44,6 +44,7 @@
  */
 
 const puppeteer = require('puppeteer');
+const { isForceRedownload } = require('../lib/forceRedownload.js');
 const fs = require('fs');
 const path = require('path');
 const {
@@ -164,6 +165,7 @@ function moverArquivoFinal(caminhoOrigem, pastaDestino, prefixo) {
 }
 
 function arquivoJaBaixado(pasta, prefixo) {
+  if (isForceRedownload()) return false;
   if (!fs.existsSync(pasta)) return false;
   return fs.readdirSync(pasta).some((f) => f.startsWith(prefixo));
 }

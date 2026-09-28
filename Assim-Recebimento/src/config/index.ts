@@ -1,10 +1,17 @@
 import 'dotenv/config';
 import * as path from 'path';
+import { sanitizeForFilename } from '../utils/sanitize.js';
+
+import { createRequire } from 'module';
+const require = createRequire(import.meta.url);
+const { resolveDownloadsDir: resolveDownloadsDirShared } = require(path.join(process.cwd(), '..', 'lib', 'resolveDownloadsDir.js'));
+const {
+  pathDemonstrativoConta,
+  resolveEmpresa,
+} = require(path.join(process.cwd(), '..', 'lib', 'clinicaDownloads.js'));
 
 function resolveDownloadsDir(): string {
-  const env = process.env.DOWNLOADS_DIR?.trim();
-  if (!env) return path.join(process.cwd(), 'downloads');
-  return path.isAbsolute(env) ? env : path.join(process.cwd(), env);
+  return resolveDownloadsDirShared(process.cwd());
 }
 
 export const config = {
@@ -34,4 +41,12 @@ export const config = {
 
 export function isDevelopment(): boolean {
   return config.env === 'development';
+}
+
+export function dirDemonstrativoConta(nomeEmpresa: string): string {
+  if (process.env.DOWNLOADS_DIR?.trim()) {
+    return path.join(config.paths.downloads, sanitizeForFilename(nomeEmpresa));
+  }
+  const { clinica, subclinica } = resolveEmpresa(sanitizeForFilename(nomeEmpresa));
+  return pathDemonstrativoConta(clinica, 'Assim', subclinica);
 }

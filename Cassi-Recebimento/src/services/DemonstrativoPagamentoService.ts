@@ -3,7 +3,7 @@ import * as fs from 'fs';
 import * as path from 'path';
 import { apiClient } from './ApiClient.js';
 import { logger } from '@utils/logger.js';
-import { config } from '@config/index.js';
+import { config, dirDemonstrativoPagamento } from '@config/index.js';
 import { sanitizeForFilename } from '@utils/sanitize.js';
 
 /**
@@ -87,7 +87,7 @@ export class DemonstrativoPagamentoService {
     // Subpasta por empresa: downloads/Pagamento/{empresa}/ — isola os XMLs de
     // cada CNPJ (nome saneado p/ nao quebrar o path). A subpasta ja carimba a
     // empresa, entao o arquivo fica pagamento_data.xml.
-    const outputDir = path.join(config.paths.downloads, 'Pagamento', sanitizeForFilename(companyName));
+    const outputDir = dirDemonstrativoPagamento(companyName);
     if (!fs.existsSync(outputDir)) {
       fs.mkdirSync(outputDir, { recursive: true });
     }

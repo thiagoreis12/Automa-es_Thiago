@@ -18,6 +18,7 @@
  */
 
 const puppeteer = require('puppeteer');
+const { isForceRedownload } = require('../lib/forceRedownload.js');
 const fs = require('fs');
 const path = require('path');
 const {
@@ -29,6 +30,8 @@ const {
   PASTA_DEBUG,
   HEADLESS,
   COLUNA_ANEXO,
+  pastaFaturamentoClinica,
+  detectarClinica,
 } = require('./config.js');
 const { loadCompanies, getCompanyById } = require('./companies.js');
 
@@ -168,6 +171,7 @@ function prefixoArquivo(periodo, indice) {
 }
 
 function arquivoJaBaixado(pasta, periodo, indice) {
+  if (isForceRedownload()) return false;
   if (!fs.existsSync(pasta)) return false;
   const prefixo = prefixoArquivo(periodo, indice);
   return fs.readdirSync(pasta).some((f) => f.startsWith(prefixo));
@@ -531,7 +535,7 @@ async function criarBrowser(pastaDownload) {
 }
 
 async function processarEmpresa(empresa) {
-  const pastaEmpresa = path.join(PASTA_SAIDA, sanitizeNome(empresa.name));
+  const pastaEmpresa = pastaFaturamentoClinica(sanitizeNome(empresa.name));
   garantirPasta(pastaEmpresa);
 
   const periodos = gerarPeriodos(DATA_INICIAL, DATA_FINAL, CHUNK_MESES);

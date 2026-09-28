@@ -3,6 +3,11 @@ const fs = require('fs');
 const path = require('path');
 
 const ROOT = path.join(__dirname, '..');
+const {
+  resolveDownloadsRoot,
+  pathClinicaConvenio,
+  resolveClinicaFolderName,
+} = require(path.join(ROOT, '..', 'lib', 'clinicaDownloads.js'));
 
 function sanitizeName(name) {
   return String(name).replace(/[\\/:*?"<>|]/g, '-').trim();
@@ -35,7 +40,11 @@ const config = {
   },
 
   paths: {
-    downloadsDir: path.join(ROOT, 'downloads'),
+    downloadsDir: (() => {
+      const env = process.env.DOWNLOADS_DIR?.trim();
+      if (!env) return resolveDownloadsRoot(ROOT);
+      return path.isAbsolute(env) ? env : path.join(ROOT, env);
+    })(),
     logsDir: path.join(ROOT, 'logs'),
   },
 
@@ -49,12 +58,18 @@ const config = {
 // downloads/{Clínica}/{Operadora}/{Demonstrativo}/arquivo.xml — todos os meses juntos,
 // sem subpasta por mês (conforme pedido).
 function demonstrativoDir(operadoraText, demonstrativoLabel) {
-  const dir = path.join(
-    config.paths.downloadsDir,
-    sanitizeName(config.clinicName),
-    sanitizeName(operadoraText),
-    demonstrativoLabel
-  );
+  const dir = process.env.DOWNLOADS_DIR?.trim()
+    ? path.join(
+        config.paths.downloadsDir,
+        sanitizeName(config.clinicName),
+        sanitizeName(operadoraText),
+        demonstrativoLabel
+      )
+    : pathClinicaConvenio(
+        resolveClinicaFolderName(config.clinicName),
+        sanitizeName(operadoraText),
+        demonstrativoLabel
+      );
   fs.mkdirSync(dir, { recursive: true });
   return dir;
 }

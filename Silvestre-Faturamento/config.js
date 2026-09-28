@@ -1,6 +1,7 @@
 // Configuração Silvestre Faturamento — Lotes de faturamento (XML) via portal prestador
 const path = require('path');
 require('dotenv').config({ path: path.join(__dirname, '.env') });
+const { resolveDownloadsRoot, pathLotesFaturamento } = require(path.join(__dirname, '..', 'lib', 'clinicaDownloads.js'));
 
 const LOGIN = process.env.SILVESTRE_LOGIN || '';
 const SENHA = process.env.SILVESTRE_SENHA || '';
@@ -57,7 +58,7 @@ const MES_FINAL = parseMes(
 );
 const MESES = gerarMeses(MES_INICIAL, MES_FINAL);
 
-const PASTA_SAIDA = process.env.SILVESTRE_PASTA_SAIDA || path.join(__dirname, 'downloads');
+const PASTA_SAIDA = process.env.SILVESTRE_PASTA_SAIDA || resolveDownloadsRoot(__dirname);
 const PASTA_DEBUG = path.join(__dirname, 'debug');
 const HEADLESS = process.env.SILVESTRE_HEADLESS ? process.env.SILVESTRE_HEADLESS !== 'false' : true;
 
@@ -75,7 +76,7 @@ async function detectarClinica(page, portalKey = PORTAL_CLINICA_KEY) {
 const CONVENIO = 'Silvestre Saúde';
 
 function pastaDemonstrativo() {
-  return path.join(PASTA_SAIDA, getClinica(), CONVENIO, 'Lotes de Faturamento (XML)');
+  return pathLotesFaturamento(getClinica(), CONVENIO);
 }
 
 module.exports = {

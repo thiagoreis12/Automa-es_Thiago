@@ -23,6 +23,7 @@ function saveState(name, state) {
 }
 
 function isDownloaded(name, id) {
+  if (config.forceRedownload) return false;
   return loadState(name).downloaded.includes(id);
 }
 

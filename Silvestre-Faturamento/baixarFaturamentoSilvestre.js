@@ -12,6 +12,7 @@
  */
 
 const { chromium } = require('playwright');
+const { isForceRedownload } = require('../lib/forceRedownload.js');
 const fs = require('fs');
 const path = require('path');
 const {
@@ -222,7 +223,7 @@ async function baixarArquivoViaClique(page, context, rowLocator, nomeArquivo, pa
   const filename = idEnvio ? `${idEnvio}_${baseNome}` : baseNome;
   const destino = path.join(pastaDestino, filename);
 
-  if (fs.existsSync(destino)) {
+  if (!isForceRedownload() && fs.existsSync(destino)) {
     log(`  ⏭️ Já baixado: ${filename}`);
     BAIXADOS.add(destino);
     return destino;

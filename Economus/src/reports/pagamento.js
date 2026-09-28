@@ -1,4 +1,5 @@
 const fs = require('fs');
+const { isForceRedownload } = require('../../../lib/forceRedownload.js');
 const path = require('path');
 const config = require('../../config/config');
 const logger = require('../utils/logger');
@@ -46,7 +47,7 @@ async function processOperadora(page, context, operadora, protocoloSet) {
   for (const mesAno of meses) {
     const destPath = path.join(destDir, pagamentoFilename(mesAno));
 
-    if (fs.existsSync(destPath)) {
+    if (!isForceRedownload() && fs.existsSync(destPath)) {
       logger.info(`[Pagamento] ${operadora.text} - ${mesAno}: já baixado, reaproveitando arquivo.`);
       protocoloUtils.extractProtocolos(destPath).forEach((p) => protocoloSet.add(p));
       continue;

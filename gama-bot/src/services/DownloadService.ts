@@ -1,8 +1,12 @@
 import type { Page } from 'playwright';
 import path from 'node:path';
 import fs from 'node:fs';
+import { createRequire } from 'module';
 import { DemonstrativosPage } from '@pages/DemonstrativosPage.js';
-import { DEMONSTRATIVOS, dirs, type DemonstrativoKey } from '@config/index.js';
+import { DEMONSTRATIVOS, ROOT_DIR, dirs, type DemonstrativoKey } from '@config/index.js';
+
+const require = createRequire(path.join(process.cwd(), 'package.json'));
+const clinicaDownloads = require(path.join(ROOT_DIR, '..', 'lib', 'clinicaDownloads.js'));
 import { buildMonthRange, type MesAno } from '@config/dates.js';
 import { logger } from '@utils/logger.js';
 import { retry } from '@utils/retry.js';
@@ -65,6 +69,13 @@ export class DownloadService {
   }
 
   private getDestDir(tipoPasta: string): string {
-    return path.join(dirs.downloads, sanitizeFolderName(this.company.name), tipoPasta);
+    if (process.env.DOWNLOADS_DIR?.trim()) {
+      return path.join(dirs.downloads, sanitizeFolderName(this.company.name), tipoPasta);
+    }
+    const { clinica, subclinica: sub } = clinicaDownloads.resolveEmpresa(this.company.name);
+    if (tipoPasta.toLowerCase().includes('pagamento')) {
+      return clinicaDownloads.pathDemonstrativoPagamento(clinica, 'Gama', sub);
+    }
+    return clinicaDownloads.pathDemonstrativoConta(clinica, 'Gama', sub);
   }
 }

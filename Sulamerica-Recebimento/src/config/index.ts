@@ -5,11 +5,12 @@ import { fileURLToPath } from 'url';
 const __filename = fileURLToPath(import.meta.url);
 const __dirname = path.dirname(__filename);
 
+import { createRequire } from 'module';
+const require = createRequire(import.meta.url);
+const { resolveDownloadsDir: resolveDownloadsDirShared } = require(path.join(process.cwd(), '..', 'lib', 'resolveDownloadsDir.js'));
+
 function resolveDownloadsDir(): string {
-  const env = process.env.DOWNLOADS_DIR?.trim();
-  const root = path.resolve(__dirname, '../..');
-  if (!env) return path.join(root, 'downloads');
-  return path.isAbsolute(env) ? env : path.join(root, env);
+  return resolveDownloadsDirShared(process.cwd());
 }
 
 export const config = {

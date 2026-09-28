@@ -5,6 +5,7 @@ import { BasePage } from './BasePage.js';
 import { config, pastaDemonstrativo, PASTAS } from '../config/index.js';
 import { logger } from '../utils/logger.js';
 import { sleep } from '../utils/retry.js';
+import { isForceRedownload } from '../config/index.js';
 
 export type TipoDemonstrativo = 'DAnContaMedica' | 'DPagamento';
 
@@ -144,7 +145,7 @@ export class DemonstrativosPage extends BasePage {
       const protocolo = this.extrairProtocolo(href);
       const filePath = path.join(pasta, `${prefixo}_${protocolo}.xml`);
 
-      if (fs.existsSync(filePath) && fs.statSync(filePath).size > 50) {
+      if (!isForceRedownload() && fs.existsSync(filePath) && fs.statSync(filePath).size > 50) {
         logger.info(`Ja existe, pulando: ${filePath}`);
         salvos.push(filePath);
         continue;

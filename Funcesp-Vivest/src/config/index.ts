@@ -1,5 +1,9 @@
 import 'dotenv/config';
 import * as path from 'path';
+import { createRequire } from 'module';
+
+const require = createRequire(import.meta.url);
+const { resolveDownloadsRoot } = require(path.join(process.cwd(), '..', 'lib', 'clinicaDownloads.js'));
 
 export const config = {
   env: process.env.NODE_ENV || 'development',
@@ -17,7 +21,7 @@ export const config = {
 
   paths: {
     logs: path.join(process.cwd(), 'logs'),
-    downloads: path.join(process.cwd(), 'downloads'),
+    downloads: resolveDownloadsRoot(process.cwd()),
     screenshots: path.join(process.cwd(), 'screenshots'),
   },
 

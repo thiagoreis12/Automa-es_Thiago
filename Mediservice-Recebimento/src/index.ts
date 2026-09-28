@@ -10,6 +10,8 @@ import { browserManager } from '@browser/BrowserManager';
 import { showCompanyMenu, parseCliArgs } from '@utils/menu';
 import { DashboardPage } from '@pages/DashboardPage';
 import { DemonstrativoService } from '@services/DemonstrativoService';
+import { LoginService } from '@services/LoginService.js';
+import { openCredenciadoLogin, waitForAcessarEnabled } from '@utils/openCredenciadoLogin.js';
 
 const HOME_URL = 'https://www.mediservice.com.br/wps/portal/mediservice/mediservice/arealogada/credenciado/home';
 const LOGIN_WAIT_MS = 8 * 60 * 1000; // tempo p/ login manual no modo --login
@@ -93,7 +95,24 @@ class MediserviceBot {
     logSection(`Login ${headless ? 'automático' : 'assistido'}: ${company.name}`);
     try {
       const page = await browserManager.initialize({ headless });
-      await page.goto(config.urls.login, { waitUntil: 'domcontentloaded', timeout: 60000 });
+      await openCredenciadoLogin(page);
+
+      const captchaVisivel = await page
+        .locator('img[width="250px"]')
+        .isVisible({ timeout: 5000 })
+        .catch(() => false);
+      if (captchaVisivel && company.login && company.password) {
+        logger.info('Captcha de imagem detectado — resolvendo via LoginService...');
+        const ok = await new LoginService(page).login(company);
+        if (!ok) {
+          logger.error(`${company.name}: login com captcha falhou.`);
+          return false;
+        }
+        await page.waitForTimeout(2000);
+        await browserManager.saveStorageState(this.sessionFile(company));
+        logSuccess(`${company.name}: sessao salva. Proximas execucoes rodam sem login.`);
+        return true;
+      }
 
       // PRE-PREENCHE usuario e senha (das credenciais locais). Quando a conta
       // NAO tem reCAPTCHA (confirmado pra INEP), isso ja e suficiente pra logar
@@ -106,19 +125,54 @@ class MediserviceBot {
       if (campoLogin && company.login && company.password) {
         await page.fill(LOGIN_SEL, company.login).catch(() => {});
         await page.fill(SENHA_SEL, company.password).catch(() => {});
-        logger.info('Usuário e senha preenchidos. Clicando Acessar...');
+        logger.info('Usuário e senha preenchidos. Aguardando botão Acessar...');
+        const temRecaptcha = await page
+          .locator('iframe[src*="recaptcha"]')
+          .count()
+          .then((n) => n > 0)
+          .catch(() => false);
+        if (temRecaptcha) {
+          logger.warn(
+            'reCAPTCHA detectado no login — login automático headless provavelmente não conclui. ' +
+              'Use: npm run dev -- --login --company=santa-casa-cruzeiro'
+          );
+        }
+        const waitBtnMs = headless
+          ? temRecaptcha
+            ? 20000
+            : 120000
+          : temRecaptcha
+            ? LOGIN_WAIT_MS
+            : 120000;
+        const acessarOk = await waitForAcessarEnabled(page, waitBtnMs);
+        if (!acessarOk && headless) {
+          logger.error(`${company.name}: botão Acessar permaneceu desabilitado (reCAPTCHA?).`);
+          return false;
+        }
+        if (!acessarOk && !headless) {
+          logger.info('Botão ainda desabilitado — conclua o reCAPTCHA na janela e clique Acessar manualmente.');
+        }
+        logger.info('Clicando Acessar...');
         const botao = page.locator('button:has-text("Acessar")').first();
         await botao.click({ timeout: 10000 }).catch(() => {});
       } else {
         logger.info('Não deu pra pré-preencher (form mudou ou sem credenciais); faça o login manual completo.');
       }
 
-      logger.info(`Aguardando confirmação de login (${company.name})...`);
+      const loginWaitMs = headless ? 120000 : LOGIN_WAIT_MS;
+      logger.info(
+        `Aguardando confirmação de login (${company.name}) — até ${Math.round(loginWaitMs / 60000)} min (portal lento)...`
+      );
 
       const inicio = Date.now();
       let logado = false;
-      while (Date.now() - inicio < 60000) {
+      let ultimoLog = 0;
+      while (Date.now() - inicio < loginWaitMs) {
         if (!page.url().includes('/login')) { logado = true; break; }
+        if (!headless && Date.now() - ultimoLog > 45000) {
+          logger.info('Ainda na tela de login — resolva reCAPTCHA se necessário e aguarde redirecionamento...');
+          ultimoLog = Date.now();
+        }
         await page.waitForTimeout(LOGIN_POLL_MS);
       }
 
@@ -161,8 +215,12 @@ class MediserviceBot {
 
       // Valida se a sessao ainda vale
       logEtapa(1, TOTAL_ETAPAS, `Reutilizando sessão salva (validando) — ${company.name}`);
-      await this.page.goto(HOME_URL, { waitUntil: 'domcontentloaded', timeout: 60000 });
-      await this.page.waitForTimeout(2000);
+      await this.page.goto(HOME_URL, {
+        waitUntil: 'domcontentloaded',
+        timeout: config.browser.portalNavTimeout
+      });
+      logger.info('Portal carregando (Mediservice costuma demorar)...');
+      await this.page.waitForTimeout(5000);
       if (this.page.url().includes('/login')) {
         logger.warn(`${company.name}: sessão EXPIROU (caiu no /login) — vou abrir o login assistido.`);
         return { success: false, hasFiles: false, fileCount: 0, needsLogin: true };

@@ -157,9 +157,26 @@ describe('DemonstrativoService', () => {
           if (sel.includes('app-loader')) {
             return loaderLocator;
           }
+          // Consultar ausente: estes casos exercitam o caminho do "Gerar Arquivo XML".
+          if (sel.includes('Consultar')) {
+            return { first: () => ({ count: vi.fn().mockResolvedValue(0) }) };
+          }
+          if (sel.includes('mm/aaaa')) {
+            return {
+              first: () => ({
+                click: vi.fn().mockResolvedValue(undefined),
+                fill: vi.fn().mockResolvedValue(undefined),
+                pressSequentially: vi.fn().mockResolvedValue(undefined),
+                press: vi.fn().mockResolvedValue(undefined),
+                inputValue: vi.fn().mockResolvedValue('01/2025'),
+              }),
+            };
+          }
           return {
             first: () => ({
+              count: vi.fn().mockResolvedValue(1),
               isEnabled: vi.fn().mockResolvedValue(botaoHabilitado),
+              isVisible: vi.fn().mockResolvedValue(false),
               click: vi.fn().mockResolvedValue(undefined),
             }),
           };
@@ -210,6 +227,24 @@ describe('DemonstrativoService', () => {
 
       expect(result.success).toBe(true);
       expect(result.noFiles).toBe(true);
+    });
+
+    it('retorna falha (NAO noFiles) quando a API responde 5xx', async () => {
+      const page = mockPagamentoPage(true);
+      const { DemonstrativoService } = await import('../DemonstrativoService.js');
+      const service = new DemonstrativoService(page);
+      // O mock de page nao alcanca a camada HTTP; stubar so a chamada isola o
+      // que interessa aqui: como o fluxo trata um 5xx vindo da API.
+      vi.spyOn(
+        service as unknown as { fetchPagamentoXmlViaBrowser: () => Promise<unknown> },
+        'fetchPagamentoXmlViaBrowser'
+      ).mockResolvedValue({ StatusCode: 500, Message: 'Erro interno' });
+
+      const result = await service.gerarDemonstrativoPagamentoXML('01/2025', '12345678000199', 'Test', 'TISS402');
+
+      // Erro do servidor nao pode virar "sem movimento" no relatorio.
+      expect(result.success).toBe(false);
+      expect(result.noFiles).toBeFalsy();
     });
 
     it('retorna renderFailed (NAO noFiles) quando o campo de periodo nao renderiza', async () => {

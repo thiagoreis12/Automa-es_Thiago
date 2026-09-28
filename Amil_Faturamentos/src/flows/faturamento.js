@@ -1,4 +1,5 @@
 const fs = require('fs');
+const { isForceRedownload } = require('../../../lib/forceRedownload.js');
 const path = require('path');
 const config = require('../../config/config');
 const logger = require('../utils/logger');
@@ -112,6 +113,7 @@ async function localizarBotaoCsv(page) {
 }
 
 function jaBaixado(destDir, protocolo) {
+  if (isForceRedownload()) return false;
   if (!fs.existsSync(destDir)) return false;
   return fs.readdirSync(destDir).some((f) => f.startsWith(`${protocolo}_`));
 }

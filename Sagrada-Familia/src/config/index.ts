@@ -2,8 +2,16 @@ import 'dotenv/config';
 import fs from 'fs';
 import path from 'path';
 import { fileURLToPath } from 'url';
+import { createRequire } from 'module';
 
 const __dirname = path.dirname(fileURLToPath(import.meta.url));
+const require = createRequire(import.meta.url);
+const {
+  resolveDownloadsRoot,
+  pathDemonstrativoPagamento,
+  pathFaturamento,
+  resolveEmpresa,
+} = require(path.join(path.resolve(__dirname, '../..'), '..', 'lib', 'clinicaDownloads.js'));
 
 export const PASTAS = {
   faturamento: 'Faturamento',
@@ -17,7 +25,12 @@ export const config = {
   },
   paths: {
     root: path.resolve(__dirname, '../..'),
-    downloads: path.resolve(__dirname, '../../downloads'),
+    downloads: (() => {
+      const env = process.env.DOWNLOADS_DIR?.trim();
+      const root = path.resolve(__dirname, '../..');
+      if (env) return path.isAbsolute(env) ? env : path.join(root, env);
+      return resolveDownloadsRoot(root);
+    })(),
     logs: path.resolve(__dirname, '../../logs'),
     screenshots: path.resolve(__dirname, '../../screenshots'),
   },
@@ -30,9 +43,32 @@ export const config = {
   tpOperacao: process.env.TP_OPERACAO || '1',
 };
 
-/** downloads/{Operadora}/{Unidade}/Faturamento/ */
+export const CONVENIO = process.env.CONVENIO?.trim() || 'Sagrada Família';
+
+function usaLayoutLegado(): boolean {
+  return Boolean(process.env.DOWNLOADS_DIR?.trim());
+}
+
+/** {Clínica}/Sagrada Família/{Unidade}/... — sem "subclinica" no JSON, a unidade (Osasco, Itapevi) é a subclínica. */
+function clinicaEUnidade(nomeEmpresa: string, unidadeId: string): [string, string] {
+  const { clinica, subclinica } = resolveEmpresa(nomeEmpresa);
+  return [clinica, subclinica || unidadeId.charAt(0).toUpperCase() + unidadeId.slice(1)];
+}
+
 export function pastaFaturamento(operadoraName: string, unidadeId: string): string {
-  return path.join(config.paths.downloads, operadoraName, unidadeId, PASTAS.faturamento);
+  if (usaLayoutLegado()) {
+    return path.join(config.paths.downloads, operadoraName, unidadeId, PASTAS.faturamento);
+  }
+  const [clinica, unidade] = clinicaEUnidade(operadoraName, unidadeId);
+  return pathFaturamento(clinica, CONVENIO, unidade);
+}
+
+export function pastaExtrato(operadoraName: string, unidadeId: string): string {
+  if (usaLayoutLegado()) {
+    return path.join(config.paths.downloads, operadoraName, unidadeId);
+  }
+  const [clinica, unidade] = clinicaEUnidade(operadoraName, unidadeId);
+  return pathDemonstrativoPagamento(clinica, CONVENIO, unidade);
 }
 
 export function garantirPastaFaturamento(operadoraName: string, unidadeId: string): string {

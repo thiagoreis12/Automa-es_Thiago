@@ -18,10 +18,16 @@ function getClinica() {
   return clinicaManager.get();
 }
 
+const { resolveDownloadsRoot, pathFaturamento } = require(path.join(ROOT, '..', 'lib', 'clinicaDownloads.js'));
+
+function downloadsRoot() {
+  return resolveDownloadsRoot(ROOT);
+}
+
 function refreshDownloadsRoot() {
   if (!config) return;
   config.clinica = getClinica();
-  config.paths.downloadsDir = path.join(ROOT, 'downloads', sanitizeName(getClinica()), sanitizeName(CONVENIO));
+  config.paths.downloadsDir = path.join(downloadsRoot(), sanitizeName(getClinica()), sanitizeName(CONVENIO));
 }
 
 async function detectarClinica(page, portalKey = PORTAL_CLINICA_KEY) {
@@ -68,7 +74,7 @@ const config = {
   },
 
   paths: {
-    downloadsDir: path.join(ROOT, 'downloads', sanitizeName(getClinica()), sanitizeName(CONVENIO)),
+    downloadsDir: path.join(downloadsRoot(), sanitizeName(getClinica()), sanitizeName(CONVENIO)),
     stateDir: path.join(ROOT, 'state'),
     logsDir: path.join(ROOT, 'logs'),
     debugDir: path.join(ROOT, 'debug'),
@@ -84,7 +90,7 @@ function formatDateBR(date) {
 
 // downloads/{Clínica}/{Convênio}/Faturamento/ — arquivos juntos (sem subpasta por mês)
 function pastaStatus(_statusPasta) {
-  const dir = path.join(config.paths.downloadsDir, 'Faturamento');
+  const dir = pathFaturamento(getClinica(), CONVENIO);
   fs.mkdirSync(dir, { recursive: true });
   return dir;
 }

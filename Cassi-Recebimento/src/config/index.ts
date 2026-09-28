@@ -1,10 +1,19 @@
 import 'dotenv/config';
 import * as path from 'path';
 
+import { createRequire } from 'module';
+import { sanitizeForFilename } from '../utils/sanitize.js';
+
+const require = createRequire(import.meta.url);
+const { resolveDownloadsDir: resolveDownloadsDirShared } = require(path.join(process.cwd(), '..', 'lib', 'resolveDownloadsDir.js'));
+const {
+  pathDemonstrativoConta,
+  pathDemonstrativoPagamento,
+  resolveEmpresa,
+} = require(path.join(process.cwd(), '..', 'lib', 'clinicaDownloads.js'));
+
 function resolveDownloadsDir(): string {
-  const env = process.env.DOWNLOADS_DIR?.trim();
-  if (!env) return path.join(process.cwd(), 'downloads');
-  return path.isAbsolute(env) ? env : path.join(process.cwd(), env);
+  return resolveDownloadsDirShared(process.cwd());
 }
 
 export const config = {
@@ -34,4 +43,21 @@ export const config = {
 
 export function isDevelopment(): boolean {
   return config.env === 'development';
+}
+
+/** Arquivos_Dowloads_Clínicas/{clínica}/Cassi/[{subclínica}/]Demonstrativo de Conta|Pagamento */
+export function dirDemonstrativoConta(nomeEmpresa: string): string {
+  if (process.env.DOWNLOADS_DIR?.trim()) {
+    return path.join(config.paths.downloads, 'Analise', sanitizeForFilename(nomeEmpresa));
+  }
+  const { clinica, subclinica } = resolveEmpresa(nomeEmpresa);
+  return pathDemonstrativoConta(clinica, 'Cassi', subclinica);
+}
+
+export function dirDemonstrativoPagamento(nomeEmpresa: string): string {
+  if (process.env.DOWNLOADS_DIR?.trim()) {
+    return path.join(config.paths.downloads, 'Pagamento', sanitizeForFilename(nomeEmpresa));
+  }
+  const { clinica, subclinica } = resolveEmpresa(nomeEmpresa);
+  return pathDemonstrativoPagamento(clinica, 'Cassi', subclinica);
 }
