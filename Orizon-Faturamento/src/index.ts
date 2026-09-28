@@ -4,7 +4,7 @@ import { writeFileSync, mkdirSync, existsSync } from 'fs';
 import { logger, logHeader, logEtapa } from './utils/logger.js';
 import { sanitizeForFilename } from './utils/sanitize.js';
 import { descomprimirXmlGuia } from './utils/xmlGuia.js';
-import { config } from './config/index.js';
+import { pastaFaturamentoOperadora } from './config/index.js';
 import { getPeriodo } from './config/periodos.js';
 import { loadContas, type Conta } from './config/credenciais.js';
 import { OrizonSession } from './browser/OrizonSession.js';
@@ -39,8 +39,8 @@ async function processarConta(conta: Conta, dtInicial: string, dtFinal: string):
       return { guias: 0, lotes: 0 };
     }
 
-    // Saida: downloads/{periodo}/{acesso}/{operadora}/
-    const contaDir = path.join(config.paths.downloads, `${dtInicial}_a_${dtFinal}`, sanitizeForFilename(conta.id));
+    const periodo = `${dtInicial}_a_${dtFinal}`.replace(/\//g, '-');
+    const pastaOp = (opNome: string) => pastaFaturamentoOperadora(conta, sanitizeForFilename(opNome), periodo);
 
     logEtapa(3, TOTAL_ETAPAS, `Baixando guias de ${lotes.length} lote(s) + XMLs (por operadora)`);
     const porOperadora = new Map<string, LinhaGuia[]>();
@@ -49,7 +49,7 @@ async function processarConta(conta: Conta, dtInicial: string, dtFinal: string):
     let lotesFalhos = 0;
     for (const lote of lotes) {
       const opNome = lote.Nm_Operadora || 'sem-operadora';
-      const opDir = path.join(contaDir, sanitizeForFilename(opNome));
+      const opDir = pastaOp(opNome);
       let guias;
       try {
         guias = await api.listarGuias(lote.Lote_Id);
@@ -75,7 +75,7 @@ async function processarConta(conta: Conta, dtInicial: string, dtFinal: string):
     logEtapa(4, TOTAL_ETAPAS, 'Gerando Excel por operadora');
     for (const [opNome, linhas] of porOperadora) {
       const opSafe = sanitizeForFilename(opNome);
-      exportarGuiasXlsx(linhas, path.join(contaDir, opSafe, `guias_${opSafe}.xlsx`));
+      exportarGuiasXlsx(linhas, path.join(pastaOp(opNome), `guias_${opSafe}_${periodo}.xlsx`));
     }
     return { guias: totalGuias, lotes: lotes.length };
   } finally {

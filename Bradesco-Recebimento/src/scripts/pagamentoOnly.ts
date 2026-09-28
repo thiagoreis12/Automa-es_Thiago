@@ -1,5 +1,5 @@
 import 'reflect-metadata';
-import { config } from '../config';
+import { config, outputDirsEmpresa } from '../config';
 import { loadCompanies, getCompanyById } from '@config/companies';
 import { logger } from '@utils/logger';
 import { sanitizeForFilename } from '@utils/sanitize';
@@ -48,7 +48,9 @@ async function main(): Promise<void> {
   logger.info(`cdReferencia capturados: ${cdReferencias.join(', ')}`);
 
   const nomeEmpresa = sanitizeForFilename(company.name);
-  const dpService = new DemonstrativoXmlService(apiClient);
+
+  const dirs = outputDirsEmpresa(company.name);
+  const dpService = new DemonstrativoXmlService(apiClient, dirs.pagamento, dirs.flat);
   let totalDp = 0;
   for (const cdRef of cdReferencias) {
     const res = await dpService.baixarTudo(cdRef, company.cnpj, nomeEmpresa);

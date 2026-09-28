@@ -6,7 +6,9 @@
   "main": "dist/index.js",
   "scripts": {
     "build": "tsc",
+    "prestart": "node ../scripts/limpar-logs.js --aqui",
     "start": "node --import tsx src/index.ts",
+    "predev": "node ../scripts/limpar-logs.js --aqui",
     "dev": "tsx src/index.ts",
     "test": "vitest",
     "test:run": "vitest run",

@@ -5,8 +5,10 @@
   "main": "dist/index.js",
   "type": "module",
   "scripts": {
+    "predev": "node ../scripts/limpar-logs.js --aqui",
     "dev": "tsx src/index.ts",
     "build": "tsc",
+    "prestart": "node ../scripts/limpar-logs.js --aqui",
     "start": "node dist/index.js",
     "test": "vitest",
     "test:run": "vitest run",

@@ -1,7 +1,7 @@
 import type { Page } from 'playwright';
 import { BasePage } from './BasePage.js';
-import { config } from '@config/index';
 import { logger } from '@utils/logger';
+import { openCredenciadoLogin } from '@utils/openCredenciadoLogin.js';
 import * as fs from 'fs';
 import * as path from 'path';
 
@@ -33,7 +33,7 @@ export class LoginPage extends BasePage {
 
   async navigate(): Promise<void> {
     logger.info('Navegando para página de login...');
-    await this.navigateTo(config.urls.login);
+    await openCredenciadoLogin(this.page);
     await this.waitForLoginForm();
   }
 

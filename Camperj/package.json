@@ -3,6 +3,7 @@
   "private": true,
   "description": "Download dos Demonstrativos de Conta Médica e Pagamento Médico no Portal Credenciado Camperj",
   "scripts": {
+    "prestart": "node ../scripts/limpar-logs.js --aqui",
     "start": "node baixarDemonstrativosCamperj.js"
   },
   "dependencies": {

@@ -5,6 +5,13 @@
 // Unafisco) — o script principal (baixarDemonstrativo.js) é idêntico nos três.
 const path = require('path');
 require('dotenv').config({ path: path.join(__dirname, '.env') });
+const {
+  resolveDownloadsRoot,
+  PASTA_DEMONSTRATIVO_CONTA,
+  PASTA_DEMONSTRATIVO_PAGAMENTO,
+  resolveSubclinica,
+  joinClinica,
+} = require(path.join(__dirname, '..', 'lib', 'clinicaDownloads.js'));
 
 const NOME_CONVENIO = 'Unafisco';
 const USUARIO = process.env.UNAFISCO_USUARIO || '';
@@ -54,7 +61,7 @@ if (COMPETENCIA_INICIAL.yyyy * 12 + COMPETENCIA_INICIAL.mm > COMPETENCIA_FINAL.y
 
 const COMPETENCIAS = gerarCompetencias(COMPETENCIA_INICIAL, COMPETENCIA_FINAL);
 
-const PASTA_BASE = process.env.PASTA_SAIDA || path.join(__dirname, 'downloads');
+const PASTA_BASE = process.env.PASTA_SAIDA || resolveDownloadsRoot(__dirname);
 const PASTA_DEBUG = path.join(__dirname, 'debug');
 const HEADLESS = process.env.ROBO_HEADLESS ? process.env.ROBO_HEADLESS !== 'false' : true;
 
@@ -70,8 +77,8 @@ async function detectarClinica(page, portalKey = PORTAL_CLINICA_KEY) {
 // downloads/{Clínica}/{Convênio}/Demonstrativo de Pagamento|Análise de Contas/ —
 // mesmo padrão usado em todos os robôs dessa clínica.
 function pastaDemonstrativo(tipo) {
-  const nomeTipo = tipo === 'AnaliseContas' ? 'Demonstrativo de Análise de Contas' : 'Demonstrativo de Pagamento';
-  return path.join(PASTA_BASE, getClinica(), NOME_CONVENIO, nomeTipo);
+  const nomeTipo = tipo === 'AnaliseContas' ? PASTA_DEMONSTRATIVO_CONTA : PASTA_DEMONSTRATIVO_PAGAMENTO;
+  return joinClinica(PASTA_BASE, getClinica(), NOME_CONVENIO, resolveSubclinica(), nomeTipo);
 }
 
 module.exports = {

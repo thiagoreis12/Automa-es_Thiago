@@ -10,6 +10,7 @@ import {
 } from '../utils/parseDemonstrativosHtml.js';
 import { logger } from '../utils/logger.js';
 import { sleep } from '../utils/retry.js';
+import { isForceRedownload } from '../config/index.js';
 
 const TIPO_PASTA: Record<TipoDemonstrativo, keyof typeof PASTAS> = {
   DAnContaMedica: 'analiseConta',
@@ -80,7 +81,7 @@ export class DemonstrativosApi {
     const protocolo = extrairProtocoloDoHref(href);
     const filePath = path.join(pasta, `${prefixo}_${protocolo}.xml`);
 
-    if (fs.existsSync(filePath) && fs.statSync(filePath).size > 50) {
+    if (!isForceRedownload() && fs.existsSync(filePath) && fs.statSync(filePath).size > 50) {
       logger.info(`Ja existe, pulando: ${filePath}`);
       return filePath;
     }

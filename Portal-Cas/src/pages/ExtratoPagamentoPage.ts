@@ -7,6 +7,7 @@ import { RELATORIOS_EXTRATO, type RelatorioConfig } from '../config/companies.js
 import { logger } from '../utils/logger.js';
 import { sleep } from '../utils/retry.js';
 import type { TipoDownload } from '../utils/cli.js';
+import { isForceRedownload } from '../config/index.js';
 
 export interface ExtratoDownloads {
   pagamento: string[];
@@ -93,7 +94,7 @@ export class ExtratoPagamentoPage extends BasePage {
     const baseName = `${prefix}_linha${linha + 1}_${inicio.replace(/\//g, '-')}_a_${fim.replace(/\//g, '-')}`;
     const filePath = path.join(dir, `${baseName}.pdf`);
 
-    if (fs.existsSync(filePath) && fs.statSync(filePath).size > 1000) {
+    if (!isForceRedownload() && fs.existsSync(filePath) && fs.statSync(filePath).size > 1000) {
       logger.info(`Ja existe, pulando: ${filePath}`);
       return filePath;
     }

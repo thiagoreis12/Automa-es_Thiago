@@ -3,6 +3,7 @@ import fs from 'fs';
 import path from 'path';
 import { config } from '../config/index.js';
 import { logger } from '../utils/logger.js';
+import { isForceRedownload } from '../config/index.js';
 
 export type DemonstrativoRow = {
   competencia: string;
@@ -167,7 +168,7 @@ export async function baixarViaApi(
   fs.mkdirSync(destDir, { recursive: true });
   const filePath = path.join(destDir, fileName);
 
-  if (fs.existsSync(filePath)) {
+  if (!isForceRedownload() && fs.existsSync(filePath)) {
     logger.info(`Ja existe: ${fileName}`);
     return filePath;
   }

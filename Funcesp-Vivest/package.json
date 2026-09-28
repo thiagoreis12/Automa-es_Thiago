@@ -5,14 +5,22 @@
   "type": "module",
   "main": "dist/index.js",
   "scripts": {
+    "prestart": "node ../scripts/limpar-logs.js --aqui",
     "start": "node dist/index.js",
+    "predev": "node ../scripts/limpar-logs.js --aqui",
     "dev": "tsx src/index.ts",
     "verify": "tsx src/verify-portal.ts",
     "build": "tsc",
     "test": "vitest",
     "test:run": "vitest run"
   },
-  "keywords": ["funcesp", "vivest", "facil", "automation", "playwright"],
+  "keywords": [
+    "funcesp",
+    "vivest",
+    "facil",
+    "automation",
+    "playwright"
+  ],
   "license": "ISC",
   "dependencies": {
     "dotenv": "^17.2.3",

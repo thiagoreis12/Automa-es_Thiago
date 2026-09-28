@@ -48,6 +48,10 @@ test-results/
 
 # --- Saídas de execução (podem conter PHI / dados financeiros) ---
 downloads/
+Arquivos_Dowloads_Clínicas/**
+!Arquivos_Dowloads_Clínicas/.gitkeep
+Clinicas/**
+!Clinicas/.gitkeep
 logs/
 debug/
 screenshots/

@@ -1,6 +1,7 @@
 // Configuração Caberj — Demonstrativo de Pagamento e Análise de Conta Médica
 const path = require('path');
 require('dotenv').config({ path: path.join(__dirname, '.env') });
+const { resolveDownloadsRoot, resolveSubclinica, joinClinica } = require(path.join(__dirname, '..', 'lib', 'clinicaDownloads.js'));
 
 const LOGIN = process.env.CABERJ_LOGIN || '';
 const SENHA = process.env.CABERJ_SENHA || '';
@@ -42,7 +43,7 @@ const MES_FINAL = parseMes(
 );
 const MESES = gerarMeses(MES_INICIAL, MES_FINAL);
 
-const PASTA_SAIDA = process.env.CABERJ_PASTA_SAIDA || path.join(__dirname, 'downloads');
+const PASTA_SAIDA = process.env.CABERJ_PASTA_SAIDA || resolveDownloadsRoot(__dirname);
 const PASTA_DEBUG = path.join(__dirname, 'debug');
 const HEADLESS = process.env.CABERJ_HEADLESS ? process.env.CABERJ_HEADLESS !== 'false' : true;
 
@@ -60,7 +61,7 @@ const CONVENIO = 'Caberj';
 // usado em todos os robôs dessa clínica (Petrobras, Assefaz, BNDES-FAPES).
 function pastaDemonstrativo(tipo) {
   const nomeTipo = tipo === 'AnaliseConta' ? 'Demonstrativo de Conta' : 'Demonstrativo de Pagamento';
-  return path.join(PASTA_SAIDA, getClinica(), CONVENIO, nomeTipo);
+  return joinClinica(PASTA_SAIDA, getClinica(), CONVENIO, resolveSubclinica(), nomeTipo);
 }
 
 module.exports = {

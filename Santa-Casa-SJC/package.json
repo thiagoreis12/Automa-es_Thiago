@@ -5,11 +5,13 @@
   "type": "module",
   "main": "dist/index.js",
   "scripts": {
+    "predev": "node ../scripts/limpar-logs.js --aqui",
     "dev": "tsx src/index.ts",
     "ui": "tsx src/ui-server.ts",
     "build": "tsc",
     "test": "vitest run",
-    "test:login": "tsx src/scripts/testarLogins.ts"
+    "test:login": "tsx src/scripts/testarLogins.ts",
+    "repasses:cruzeiro": "tsx src/scripts/baixarTodosRepassesCruzeiro.ts"
   },
   "license": "ISC",
   "dependencies": {

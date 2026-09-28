@@ -1,6 +1,13 @@
 // Configuração São Francisco Vida — Demonstrativo de Pagamento e Demonstrativo de Análise
 const path = require('path');
 require('dotenv').config({ path: path.join(__dirname, '.env') });
+const {
+  resolveDownloadsRoot,
+  PASTA_DEMONSTRATIVO_CONTA,
+  PASTA_DEMONSTRATIVO_PAGAMENTO,
+  resolveSubclinica,
+  joinClinica,
+} = require(path.join(__dirname, '..', 'lib', 'clinicaDownloads.js'));
 
 const USUARIO = process.env.SFVIDA_USUARIO || '';
 const SENHA = process.env.SFVIDA_SENHA || '';
@@ -56,7 +63,7 @@ function ultimoDiaDoMes(mm, yyyy) {
 const PERIODO_DTINICIO = `01/${String(MES_INICIAL.mm).padStart(2, '0')}/${MES_INICIAL.yyyy}`;
 const PERIODO_DTFIM = `${String(ultimoDiaDoMes(MES_FINAL.mm, MES_FINAL.yyyy)).padStart(2, '0')}/${String(MES_FINAL.mm).padStart(2, '0')}/${MES_FINAL.yyyy}`;
 
-const PASTA_SAIDA = process.env.SFVIDA_PASTA_SAIDA || path.join(__dirname, 'downloads');
+const PASTA_SAIDA = process.env.SFVIDA_PASTA_SAIDA || resolveDownloadsRoot(__dirname);
 const PASTA_TEMP = path.join(__dirname, 'downloads_temp');
 const PASTA_DEBUG = path.join(__dirname, 'debug');
 const HEADLESS = process.env.SFVIDA_HEADLESS ? process.env.SFVIDA_HEADLESS !== 'false' : true;
@@ -73,8 +80,8 @@ const CONVENIO = 'São Francisco Vida';
 
 // downloads/{Clínica}/São Francisco Vida/Demonstrativo de Pagamento|Demonstrativo de Análise de Contas/
 function pastaDemonstrativo(tipo) {
-  const nomeTipo = tipo === 'Pagamento' ? 'Demonstrativo de Pagamento' : 'Demonstrativo de Análise de Contas';
-  return path.join(PASTA_SAIDA, getClinica(), CONVENIO, nomeTipo);
+  const nomeTipo = tipo === 'Pagamento' ? PASTA_DEMONSTRATIVO_PAGAMENTO : PASTA_DEMONSTRATIVO_CONTA;
+  return joinClinica(PASTA_SAIDA, getClinica(), CONVENIO, resolveSubclinica(), nomeTipo);
 }
 
 module.exports = {

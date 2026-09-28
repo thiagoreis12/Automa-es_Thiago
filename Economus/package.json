@@ -5,7 +5,9 @@
   "main": "src/index.js",
   "private": true,
   "scripts": {
+    "prestart": "node ../scripts/limpar-logs.js --aqui",
     "start": "node src/index.js",
+    "predev": "node ../scripts/limpar-logs.js --aqui",
     "dev": "cross-env WINDOW_MODE=visible node src/index.js",
     "postinstall": "playwright install chromium"
   },

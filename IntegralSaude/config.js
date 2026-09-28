@@ -1,6 +1,13 @@
 // Configuração Integral Saúde — Demonstrativo de Pagamento e Análise de Conta Médica
 const path = require('path');
 require('dotenv').config({ path: path.join(__dirname, '.env') });
+const {
+  resolveDownloadsRoot,
+  PASTA_DEMONSTRATIVO_CONTA,
+  PASTA_DEMONSTRATIVO_PAGAMENTO,
+  resolveSubclinica,
+  joinClinica,
+} = require(path.join(__dirname, '..', 'lib', 'clinicaDownloads.js'));
 
 const LOGIN = process.env.INTEGRALSAUDE_LOGIN || '';
 const SENHA = process.env.INTEGRALSAUDE_SENHA || '';
@@ -42,7 +49,7 @@ const MES_FINAL = parseMes(
 );
 const MESES = gerarMeses(MES_INICIAL, MES_FINAL);
 
-const PASTA_SAIDA = process.env.INTEGRALSAUDE_PASTA_SAIDA || path.join(__dirname, 'downloads');
+const PASTA_SAIDA = process.env.INTEGRALSAUDE_PASTA_SAIDA || resolveDownloadsRoot(__dirname);
 const PASTA_DEBUG = path.join(__dirname, 'debug');
 const HEADLESS = process.env.INTEGRALSAUDE_HEADLESS ? process.env.INTEGRALSAUDE_HEADLESS !== 'false' : true;
 
@@ -59,8 +66,8 @@ const CONVENIO = 'Integral Saúde';
 // downloads/{Clínica}/{Convênio}/Demonstrativo de Pagamento|Conta Médica/ — mesmo
 // padrão usado em todos os robôs dessa clínica (Petrobras, Assefaz, Caberj, Camperj).
 function pastaDemonstrativo(tipo) {
-  const nomeTipo = tipo === 'AnaliseConta' ? 'Demonstrativo de Conta Médica' : 'Demonstrativo de Pagamento';
-  return path.join(PASTA_SAIDA, getClinica(), CONVENIO, nomeTipo);
+  const nomeTipo = tipo === 'AnaliseConta' ? PASTA_DEMONSTRATIVO_CONTA : PASTA_DEMONSTRATIVO_PAGAMENTO;
+  return joinClinica(PASTA_SAIDA, getClinica(), CONVENIO, resolveSubclinica(), nomeTipo);
 }
 
 module.exports = {

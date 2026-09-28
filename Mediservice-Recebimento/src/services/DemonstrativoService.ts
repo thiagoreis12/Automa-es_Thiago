@@ -95,14 +95,28 @@ export class DemonstrativoService {
     nomeEmpresa: string
   ): DownloadResult {
     const nomeEmpresaSafe = sanitizeForFilename(nomeEmpresa);
-    const downloadDir = path.join(config.downloadsDir, nomeEmpresaSafe, 'Pagamento');
+    const downloadDir = path.join(config.downloadsDir, config.pastasDemonstrativo.pagamento);
     if (!fs.existsSync(downloadDir)) {
       fs.mkdirSync(downloadDir, { recursive: true });
     }
 
     const [mes, ano] = periodo.split('/');
+    const bytes = Buffer.from(zipBase64, 'base64');
+
+    // O Consultar → Arquivo XML as vezes devolve o XML cru em vez do ZIP; sem
+    // esse desvio o AdmZip estourava e o mes era descartado como falha.
+    if (!(bytes[0] === 0x50 && bytes[1] === 0x4b)) {
+      if (!/<\s*(\w+:)?mensagemTISS[\s>]/i.test(bytes.toString('utf8', 0, 4096))) {
+        return { success: false, error: 'Retorno de pagamento não é ZIP nem XML TISS' };
+      }
+      const xmlPath = path.join(downloadDir, `Pagamento_conta_${nomeEmpresaSafe}_${mes}_${ano}.xml`);
+      fs.writeFileSync(xmlPath, bytes);
+      logger.info(`XML de pagamento salvo (sem ZIP): ${xmlPath}`);
+      return { success: true, filePath: xmlPath };
+    }
+
     const zipPath = path.join(downloadDir, `Pagamento_${nomeEmpresaSafe}_${mes}_${ano}.zip`);
-    fs.writeFileSync(zipPath, Buffer.from(zipBase64, 'base64'));
+    fs.writeFileSync(zipPath, bytes);
     logger.info(`ZIP de pagamento salvo (API base64): ${zipPath}`);
 
     const downloadedFiles: string[] = [];
@@ -248,9 +262,43 @@ export class DemonstrativoService {
       return null;
     }
 
+    // O portal entrega esse arquivo de tres jeitos diferentes dependendo do mes:
+    // blob via URL.createObjectURL, download nativo, ou nova aba. Escutar so o
+    // blob fazia o robo perder o arquivo e concluir "sem movimento".
     await this.setupPagamentoZipCapture();
+    const downloadPromise = this.page.waitForEvent('download', { timeout: 45000 }).catch(() => null);
+    const novaAbaPromise = this.page.context().waitForEvent('page', { timeout: 45000 }).catch(() => null);
+
     await arquivoXml.click({ force: true });
-    return this.awaitPagamentoZipCapture();
+
+    const download = await downloadPromise;
+    if (download) {
+      const tmp = await download.path();
+      if (tmp) {
+        logger.info('Arquivo de pagamento capturado via download nativo');
+        return fs.readFileSync(tmp).toString('base64');
+      }
+    }
+
+    const doBlob = await this.awaitPagamentoZipCapture();
+    if (doBlob) return doBlob;
+
+    const novaAba = await novaAbaPromise;
+    if (novaAba) {
+      const conteudo = await novaAba.content().catch(() => null);
+      await novaAba.close().catch(() => {});
+      // Uma pagina de erro do portal tambem tem "<" — exigir a raiz TISS evita
+      // gravar HTML de erro com extensao .xml e contar como download bem-sucedido.
+      if (conteudo && /<\s*(\w+:)?mensagemTISS[\s>]/i.test(conteudo)) {
+        logger.info('Arquivo de pagamento capturado via nova aba');
+        return Buffer.from(conteudo, 'utf8').toString('base64');
+      }
+      if (conteudo) {
+        logger.warn('Consultar: nova aba não continha XML TISS — descartada');
+      }
+    }
+
+    return null;
   }
   private async setupPagamentoZipCapture(timeoutMs = 45000): Promise<void> {
     await this.page.evaluate(({ timeout }) => {
@@ -310,7 +358,13 @@ export class DemonstrativoService {
       if (json.EncryptedData || typeof json.Data === 'string') {
         return null;
       }
-      const msg = json.Message && json.Message.length < 200 ? json.Message : 'sem dados no período';
+      const msg = json.Message && json.Message.length < 200 ? json.Message : 'sem detalhe legível';
+      // Só 204 significa "nao ha demonstrativo". 5xx e erro do servidor e nao pode
+      // virar "sem movimento" no relatorio — isso mascarava meses que tinham dados.
+      if (json.StatusCode >= 500) {
+        logger.error(`API pagamento falhou com StatusCode=${json.StatusCode} (${msg}) — NÃO é ausência de dados`);
+        return { success: false, error: `PAGAMENTO_API_${json.StatusCode}` };
+      }
       logger.info(`API pagamento retornou StatusCode=${json.StatusCode} — ${msg}`);
       return { success: true, filePath: '', noFiles: true };
     }
@@ -519,12 +573,8 @@ export class DemonstrativoService {
 
           const download = await downloadPromise;
 
-          // Subpasta por empresa: downloads/{empresa}/Analise/ — isola os XMLs
-          // de cada CNPJ quando varias empresas rodam
-          // no mesmo dia. Sanitiza o nome pois pode conter "/" e espacos, que
-          // quebrariam o path.join com ENOENT.
           const nomeEmpresaSafe = sanitizeForFilename(nomeEmpresa);
-          const downloadDir = path.join(config.downloadsDir, nomeEmpresaSafe, 'Analise');
+          const downloadDir = path.join(config.downloadsDir, config.pastasDemonstrativo.conta);
           if (!fs.existsSync(downloadDir)) {
             fs.mkdirSync(downloadDir, { recursive: true });
           }
@@ -616,15 +666,28 @@ export class DemonstrativoService {
       const { dtInicial, dtFinal } = this.periodoToPagamentoDates(periodo);
       logger.info(`Intervalo API pagamento: ${dtInicial} a ${dtFinal}`);
 
+      // Consultar ANTES de "Gerar Arquivo XML": o Gerar dispara um refresh de token
+      // que o portal nao completa ("Erro ao atualizar token") e joga a SPA de volta
+      // pra /home. Depois disso o Consultar roda numa pagina morta e o mes inteiro
+      // era reportado como "sem movimento" mesmo tendo demonstrativo.
+      const zipFromConsultar = await this.tryPagamentoViaConsultarModal();
+      if (zipFromConsultar) {
+        logger.info('ZIP capturado via Consultar → modal');
+        return this.savePagamentoZipBase64(zipFromConsultar, periodo, nomeEmpresa);
+      }
+
       const gerar = page.locator('button:has-text("Gerar Arquivo XML")').first();
       if (!(await gerar.isEnabled().catch(() => false))) {
         logger.info('Botão "Gerar Arquivo XML" desabilitado - provável ausência de dados no período');
         return { success: true, filePath: '', noFiles: true };
       }
 
-      await this.setupPagamentoZipCapture();
+      const zipWaitMs = Math.max(config.browser.portalNavTimeout, 120000);
+      await this.setupPagamentoZipCapture(zipWaitMs);
       await gerar.click({ force: true });
-      logger.info('Botão "Gerar Arquivo XML" clicado — aguardando ZIP...');
+      logger.info(
+        `Botão "Gerar Arquivo XML" clicado — aguardando ZIP (até ${Math.round(zipWaitMs / 1000)}s, portal lento)...`
+      );
 
       const zipFromBlob = await this.awaitPagamentoZipCapture();
       if (zipFromBlob) {
@@ -637,11 +700,9 @@ export class DemonstrativoService {
       const fromDirect = this.processPagamentoApiResponse(jsonDirect, periodo, nomeEmpresa);
       if (fromDirect?.filePath) return fromDirect;
 
-      const zipFromConsultar = await this.tryPagamentoViaConsultarModal();
-      if (zipFromConsultar) {
-        logger.info('ZIP capturado via Consultar → modal');
-        return this.savePagamentoZipBase64(zipFromConsultar, periodo, nomeEmpresa);
-      }
+      // Falha de servidor precisa subir como falha: se virasse noFiles, o mes
+      // entraria no relatorio como "sem movimento" e o erro sumiria.
+      if (fromDirect && !fromDirect.success) return fromDirect;
 
       if (fromDirect?.noFiles) return fromDirect;
 

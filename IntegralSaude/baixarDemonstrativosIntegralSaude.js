@@ -31,9 +31,10 @@
  */
 
 const puppeteer = require('puppeteer');
+const { isForceRedownload } = require('../lib/forceRedownload.js');
 const fs = require('fs');
 const path = require('path');
-const { LOGIN, SENHA, URL_BASE, ID_CREDENCIADO, MESES, PASTA_SAIDA, PASTA_DEBUG, HEADLESS, pastaDemonstrativo } = require('./config.js');
+const { LOGIN, SENHA, URL_BASE, ID_CREDENCIADO, MESES, PASTA_SAIDA, PASTA_DEBUG, HEADLESS, pastaDemonstrativo, detectarClinica } = require('./config.js');
 
 const FALHAS = [];
 let encerrarGraciosamente = false;
@@ -113,6 +114,7 @@ async function salvarDebug(page, nome) {
 }
 
 function arquivoJaBaixado(pasta, prefixo) {
+  if (isForceRedownload()) return false;
   if (!fs.existsSync(pasta)) return false;
   return fs.readdirSync(pasta).some((f) => f.startsWith(prefixo));
 }

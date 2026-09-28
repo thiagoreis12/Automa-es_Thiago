@@ -1,6 +1,7 @@
 # Orquestra downloads INEP (01/2026 a 07/2026) em todos os convênios
 $ErrorActionPreference = 'Continue'
 $Root = Split-Path -Parent $PSScriptRoot
+node (Join-Path $PSScriptRoot 'limpar-logs.js')
 $LogDir = Join-Path $Root 'logs-inep'
 New-Item -ItemType Directory -Force -Path $LogDir | Out-Null
 

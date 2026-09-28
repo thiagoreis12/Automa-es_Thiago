@@ -39,6 +39,7 @@
  */
 
 const puppeteer = require('puppeteer');
+const { isForceRedownload } = require('../lib/forceRedownload.js');
 const fs = require('fs');
 const path = require('path');
 const {
@@ -87,6 +88,43 @@ function garantirPasta(p) {
   if (!fs.existsSync(p)) fs.mkdirSync(p, { recursive: true });
 }
 
+/** Chrome abre PDF no visualizador; preferência faz baixar direto (CDP captura em PASTA_TEMP). */
+function configurarChromePdfDownloadExterno(userDataDir) {
+  garantirPasta(path.join(userDataDir, 'Default'));
+  const prefsPath = path.join(userDataDir, 'Default', 'Preferences');
+  let prefs = {};
+  if (fs.existsSync(prefsPath)) {
+    try {
+      prefs = JSON.parse(fs.readFileSync(prefsPath, 'utf8'));
+    } catch (_) {
+      prefs = {};
+    }
+  }
+  prefs.plugins = { ...(prefs.plugins || {}), always_open_pdf_externally: true };
+  prefs.download = {
+    ...(prefs.download || {}),
+    prompt_for_download: false,
+    directory_upgrade: true,
+  };
+  fs.writeFileSync(prefsPath, JSON.stringify(prefs), 'utf8');
+}
+
+function bufferParecePdf(buf) {
+  return Buffer.isBuffer(buf) && buf.length > 100 && buf.subarray(0, 5).toString('utf8').startsWith('%PDF');
+}
+
+async function tentarBufferDeResponse(response) {
+  try {
+    const ct = (response.headers()['content-type'] || '').toLowerCase();
+    const url = response.url().toLowerCase();
+    if (!ct.includes('pdf') && !ct.includes('octet-stream') && !url.includes('.pdf')) return null;
+    const buf = await response.buffer();
+    return bufferParecePdf(buf) ? buf : null;
+  } catch (_) {
+    return null;
+  }
+}
+
 function sanitizeNome(nome) {
   return String(nome).replace(/[\\/:*?"<>|]/g, '_').trim();
 }
@@ -128,6 +166,7 @@ async function salvarDebug(page, nome) {
 }
 
 function arquivoJaBaixado(pasta, prefixo) {
+  if (isForceRedownload()) return false;
   if (!fs.existsSync(pasta)) return false;
   return fs.readdirSync(pasta).some((f) => f.startsWith(prefixo));
 }
@@ -277,16 +316,58 @@ async function aguardarBotaoDownload(extFrame, timeoutMs = 10000) {
 }
 
 async function baixarPdfDaLinha(browser, page, elementId, destinoFinal, gerenciadorDownloads) {
-  if (fs.existsSync(destinoFinal)) return; // idempotência extra
+  if (!isForceRedownload() && fs.existsSync(destinoFinal)) return; // idempotência extra
+
+  const botao = await page.$(`#${elementId}`);
+  if (!botao) {
+    throw new Error(`Ícone "Demonstrativo formato ANS" (${elementId}) não encontrado na grade.`);
+  }
+
+  let pdfBuffer = null;
+  const onResponse = async (response) => {
+    if (pdfBuffer) return;
+    const buf = await tentarBufferDeResponse(response);
+    if (buf) pdfBuffer = buf;
+  };
+  page.on('response', onResponse);
 
   const targetPromise = new Promise((resolve) => browser.once('targetcreated', resolve));
+  const downloadPromise = gerenciadorDownloads.aguardar(45000).catch(() => null);
+
   await comTimeout(
-    page.evaluate((id) => document.getElementById(id)?.click(), elementId),
+    botao.click(),
     20000,
-    'Timeout clicando no botão "Demonstrativo formato ANS" da linha.'
+    'Timeout clicando no ícone $ "Demonstrativo formato ANS" da linha.'
   );
-  const newTarget = await Promise.race([targetPromise, sleep(10000).then(() => null)]);
-  if (!newTarget) throw new Error('Nova aba do PDF não abriu a tempo.');
+
+  // 1) PDF na resposta HTTP da própria página
+  for (let i = 0; i < 40 && !pdfBuffer; i++) await sleep(250);
+
+  if (pdfBuffer) {
+    page.off('response', onResponse);
+    garantirPasta(path.dirname(destinoFinal));
+    fs.writeFileSync(destinoFinal, pdfBuffer);
+    log(`✅ Salvo (HTTP): ${destinoFinal}`);
+    return;
+  }
+
+  // 2) Download direto (Chrome: always_open_pdf_externally)
+  const caminhoTemp = await Promise.race([downloadPromise, sleep(8000).then(() => null)]);
+  if (caminhoTemp && fs.existsSync(caminhoTemp)) {
+    page.off('response', onResponse);
+    garantirPasta(path.dirname(destinoFinal));
+    fs.renameSync(caminhoTemp, destinoFinal);
+    log(`✅ Salvo (download): ${destinoFinal}`);
+    return;
+  }
+
+  const newTarget = await Promise.race([targetPromise, sleep(12000).then(() => null)]);
+  page.off('response', onResponse);
+
+  if (!newTarget) {
+    await salvarDebug(page, `sem_pdf_apos_clique_${elementId}`);
+    throw new Error('PDF não iniciou download nem abriu nova aba após clicar no ícone $.');
+  }
 
   const newPage = await newTarget.page();
   if (!newPage) throw new Error('Não obteve o objeto Page da nova aba.');
@@ -296,31 +377,62 @@ async function baixarPdfDaLinha(browser, page, elementId, destinoFinal, gerencia
   });
 
   try {
-    const extFrame = await aguardarFrameExtensao(newPage);
+    newPage.on('response', onResponse);
+    for (let i = 0; i < 24 && !pdfBuffer; i++) await sleep(500);
+
+    if (pdfBuffer) {
+      garantirPasta(path.dirname(destinoFinal));
+      fs.writeFileSync(destinoFinal, pdfBuffer);
+      log(`✅ Salvo (HTTP aba PDF): ${destinoFinal}`);
+      return;
+    }
+
+    const pdfUrl = newPage.url();
+    if (pdfUrl.startsWith('http')) {
+      const buf = await comTimeout(
+        newPage.evaluate(async (url) => {
+          const r = await fetch(url, { credentials: 'include' });
+          if (!r.ok) return null;
+          const ab = await r.arrayBuffer();
+          return Array.from(new Uint8Array(ab));
+        }, pdfUrl),
+        30000,
+        'Timeout baixando PDF pela URL da aba.'
+      ).catch(() => null);
+      if (buf && buf.length > 100 && String.fromCharCode(...buf.slice(0, 4)) === '%PDF') {
+        garantirPasta(path.dirname(destinoFinal));
+        fs.writeFileSync(destinoFinal, Buffer.from(buf));
+        log(`✅ Salvo (URL aba): ${destinoFinal}`);
+        return;
+      }
+    }
+
+    const extFrame = await aguardarFrameExtensao(newPage, 20000);
     if (!extFrame) {
       await salvarDebug(newPage, `sem_frame_extensao_${elementId}`);
       throw new Error('Frame do visualizador de PDF (chrome-extension://) não apareceu.');
     }
 
-    const rect = await aguardarBotaoDownload(extFrame);
+    const rect = await aguardarBotaoDownload(extFrame, 25000);
     if (!rect) {
       await salvarDebug(newPage, `sem_botao_download_${elementId}`);
       throw new Error('Botão "Baixar" (cr:file-download) não apareceu no visualizador.');
     }
 
     await comTimeout(newPage.bringToFront(), 10000, 'Timeout dando foco na aba do PDF.');
-    const esperaDownload = gerenciadorDownloads.aguardar(30000);
+    const esperaDownload = gerenciadorDownloads.aguardar(45000);
     await comTimeout(
       newPage.mouse.click(rect.x + rect.w / 2, rect.y + rect.h / 2),
       10000,
       'Timeout clicando no botão de download.'
     );
-    const caminhoTemp = await esperaDownload;
+    const caminhoViewer = await esperaDownload;
 
     garantirPasta(path.dirname(destinoFinal));
-    fs.renameSync(caminhoTemp, destinoFinal);
-    log(`✅ Salvo: ${destinoFinal}`);
+    fs.renameSync(caminhoViewer, destinoFinal);
+    log(`✅ Salvo (visualizador): ${destinoFinal}`);
   } finally {
+    newPage.off('response', onResponse);
     await comTimeout(newPage.close(), 8000, 'Timeout fechando aba do PDF.').catch(() => {});
   }
 }
@@ -511,12 +623,15 @@ async function processarPagamento(browser, page, gerenciadorDownloads, unidade) 
 
 async function criarBrowser(headless) {
   const executablePath = resolverChrome();
+  const userDataDir = path.join(PASTA_TEMP, 'chrome-policlin-profile');
+  configurarChromePdfDownloadExterno(userDataDir);
   const args = ['--disable-blink-features=AutomationControlled', '--no-sandbox', '--disable-dev-shm-usage', '--lang=pt-BR'];
   if (!headless) args.push('--start-minimized', '--window-position=-32000,-32000');
 
   const browser = await puppeteer.launch({
     headless: headless ? 'new' : false,
     executablePath,
+    userDataDir,
     ignoreHTTPSErrors: true,
     args,
     defaultViewport: { width: 1920, height: 1080 },

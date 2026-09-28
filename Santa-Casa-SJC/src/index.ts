@@ -41,12 +41,13 @@ async function main(): Promise<void> {
   const summary = await downloadService.run(operadoras, inicio, fim);
 
   logger.info('\n' + '═'.repeat(50));
-  logger.info(`Concluido: ${summary.ok}/${summary.total} janelas OK`);
+  logger.info(`Concluido: ${summary.ok}/${summary.total} downloads OK`);
   if (summary.falhas.length) {
     logger.warn('Falhas:');
     for (const f of summary.falhas) {
       logger.warn(
-        `  - ${f.operadora} / ${f.unidade} / ${f.janela.inicio}-${f.janela.fim}: ${f.erro || 'erro'}`
+        `  - ${f.operadora} / ${f.unidade} / ${f.janela.inicio}-${f.janela.fim}` +
+          `${f.repasse ? ` / ${f.repasse}` : ''}: ${f.erro || 'erro'}`
       );
     }
   }

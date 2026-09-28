@@ -1,6 +1,13 @@
 // Configuração Policlin — Demonstrativo de Análise de Contas e Demonstrativo de Pagamento
 const path = require('path');
 require('dotenv').config({ path: path.join(__dirname, '.env') });
+const {
+  resolveDownloadsRoot,
+  PASTA_DEMONSTRATIVO_CONTA,
+  PASTA_DEMONSTRATIVO_PAGAMENTO,
+  resolveSubclinica,
+  joinClinica,
+} = require(path.join(__dirname, '..', 'lib', 'clinicaDownloads.js'));
 
 const USUARIO = process.env.POLICLIN_USUARIO || '';
 const SENHA = process.env.POLICLIN_SENHA || '';
@@ -48,7 +55,7 @@ function listarMesesDoPeriodo() {
   return meses;
 }
 
-const PASTA_SAIDA = process.env.POLICLIN_PASTA_SAIDA || path.join(__dirname, 'downloads');
+const PASTA_SAIDA = process.env.POLICLIN_PASTA_SAIDA || resolveDownloadsRoot(__dirname);
 const PASTA_TEMP = path.join(__dirname, 'downloads_temp');
 const PASTA_DEBUG = path.join(__dirname, 'debug');
 const HEADLESS = process.env.POLICLIN_HEADLESS ? process.env.POLICLIN_HEADLESS !== 'false' : true;
@@ -66,8 +73,8 @@ const CONVENIO = 'Policlin';
 // downloads/{Clínica}/Policlin/Demonstrativo de Análise de Contas|Demonstrativo de Pagamento/
 // — mesmo padrão usado em todos os robôs dessa clínica.
 function pastaDemonstrativo(tipo) {
-  const nomeTipo = tipo === 'Pagamento' ? 'Demonstrativo de Pagamento' : 'Demonstrativo de Análise de Contas';
-  return path.join(PASTA_SAIDA, getClinica(), CONVENIO, nomeTipo);
+  const nomeTipo = tipo === 'Pagamento' ? PASTA_DEMONSTRATIVO_PAGAMENTO : PASTA_DEMONSTRATIVO_CONTA;
+  return joinClinica(PASTA_SAIDA, getClinica(), CONVENIO, resolveSubclinica(), nomeTipo);
 }
 
 module.exports = {

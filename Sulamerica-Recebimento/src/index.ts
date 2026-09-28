@@ -103,9 +103,10 @@ class SulAmericaRecebimentoBot {
         const excelExporter = new ExcelExporter();
         excelExporter.setCnpjPrestador(company.cnpj);
         const hoje = new Date().toISOString().split('T')[0];
-        const pastaEmpresa = path.join(hoje, nomeEmpresa);
+        const pastaEmpresa = process.env.DOWNLOADS_DIR?.trim()
+          ? path.join(hoje, nomeEmpresa)
+          : nomeEmpresa;
 
-        // Gera Excel (le APENAS os XMLs desta empresa, na subpasta dela)
         logEtapa(3, TOTAL_ETAPAS, `Gerando planilha Excel — ${company.name}`);
         companyLogger.info('Gerando Excel...');
         const caminhoExcel = await excelExporter.processarPasta(
@@ -114,15 +115,15 @@ class SulAmericaRecebimentoBot {
         );
         companyLogger.info(`Excel gerado: ${caminhoExcel}`);
 
-        // Remove os ZIPs SÓ desta empresa, mantendo os XML extraidos e o Excel
-        // (ZIPs ficam em subpastas "Demonstrativo Pagamento"/"Demonstrativo Contas")
         const pastaEmpresaAbs = path.join(config.paths.downloads, pastaEmpresa);
         try {
-          const pastasParaLimpar = [
-            pastaEmpresaAbs,
-            path.join(pastaEmpresaAbs, pastaPorTipo('DP')),
-            path.join(pastaEmpresaAbs, pastaPorTipo('DC')),
-          ];
+          const pastasParaLimpar = process.env.DOWNLOADS_DIR?.trim()
+            ? [
+                pastaEmpresaAbs,
+                path.join(pastaEmpresaAbs, pastaPorTipo('DP')),
+                path.join(pastaEmpresaAbs, pastaPorTipo('DC')),
+              ]
+            : excelExporter.getPastasDemonstrativo(nomeEmpresa);
           for (const pastaAlvo of pastasParaLimpar) {
             if (!existsSync(pastaAlvo)) continue;
             for (const file of readdirSync(pastaAlvo)) {

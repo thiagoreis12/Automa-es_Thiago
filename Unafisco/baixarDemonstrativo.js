@@ -43,6 +43,7 @@
  */
 
 const puppeteer = require('puppeteer');
+const { isForceRedownload } = require('../lib/forceRedownload.js');
 const AdmZip = require('adm-zip');
 const fs = require('fs');
 const path = require('path');
@@ -182,6 +183,7 @@ async function aguardarNovoDownload(pasta, arquivosAntes, timeoutMs = 60000) {
 }
 
 function arquivoJaBaixado(pasta, prefixo) {
+  if (isForceRedownload()) return false;
   if (!fs.existsSync(pasta)) return false;
   return fs.readdirSync(pasta).some((f) => f.startsWith(prefixo));
 }
@@ -744,11 +746,12 @@ async function criarBrowser(pastaDownload, headless) {
   page.setDefaultTimeout(60000);
   await aplicarStealth(page);
 
-  garantirPasta(pastaDownload);
+  const pastaAbsoluta = path.resolve(pastaDownload);
+  garantirPasta(pastaAbsoluta);
   const client = await page.createCDPSession();
   await client.send('Page.setDownloadBehavior', {
     behavior: 'allow',
-    downloadPath: pastaDownload,
+    downloadPath: pastaAbsoluta,
   });
 
   return { browser, page };
@@ -759,9 +762,12 @@ async function criarBrowser(pastaDownload, headless) {
 // os arquivos continuam caindo na pasta antiga e o robo fica esperando um download
 // que nunca aparece na pasta nova.
 async function definirPastaDownload(page, pasta) {
-  garantirPasta(pasta);
+  // O Chrome resolve downloadPath relativo contra o proprio cwd, nao o do Node — sem
+  // resolve() o arquivo cai fora da pasta e o robo espera um download que nunca chega.
+  const absoluta = path.resolve(pasta);
+  garantirPasta(absoluta);
   const client = await page.createCDPSession();
-  await client.send('Page.setDownloadBehavior', { behavior: 'allow', downloadPath: pasta });
+  await client.send('Page.setDownloadBehavior', { behavior: 'allow', downloadPath: absoluta });
 }
 
 async function tentarSessao(pastaDownloadTemp, headless) {

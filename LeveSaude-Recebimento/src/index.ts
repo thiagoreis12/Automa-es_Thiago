@@ -4,7 +4,7 @@ import { logger, logHeader, logEtapa } from './utils/logger.js';
 import { getCompanyArg, getPeriodoArgs } from './utils/cli.js';
 import { selecionarPrestador } from './utils/menu.js';
 import { sanitizeForFilename } from './utils/sanitize.js';
-import { config } from './config/index.js';
+import { config, dirDemonstrativoPagamento } from './config/index.js';
 import { loadAcessos, getAcessoById, type Acesso } from './config/companies.js';
 import { getPeriodo, getMonthlyRanges } from './config/periodos.js';
 import { LeveClient } from './services/LeveClient.js';
@@ -43,7 +43,7 @@ async function processarAcesso(acesso: Acesso, dtInicial: string, dtFinal: strin
   // So ha 1 operadora (Leve Saude), entao nao ha split por congenere — alem de o filtro
   // por congenere do portal retornar vazio (confirmado ao vivo). Listamos "Todas" (congenere='').
   const nomeEmpresa = sanitizeForFilename(acesso.name);
-  const baseDir = path.join(config.paths.downloads, nomeEmpresa, CONVENIO_NOME);
+  const baseDir = dirDemonstrativoPagamento(acesso.name);
 
   logEtapa(2, 3, 'Listando pagamentos');
   // O portal so retorna ~10 linhas por consulta: varre mes a mes e deduplica

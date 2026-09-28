@@ -2,13 +2,19 @@ import 'dotenv/config';
 import fs from 'fs';
 import path from 'path';
 import { fileURLToPath } from 'url';
+import { createRequire } from 'module';
 
 const __dirname = path.dirname(fileURLToPath(import.meta.url));
+const require = createRequire(import.meta.url);
+const { resolveDownloadsRoot, pathClinicaConvenio } = require(path.join(path.resolve(__dirname, '../..'), '..', 'lib', 'clinicaDownloads.js'));
+export const { isForceRedownload } = require(
+  path.join(path.resolve(__dirname, '../..'), '..', 'lib', 'forceRedownload.js')
+) as { isForceRedownload: () => boolean };
 
 export const PASTAS = {
   faturamento: 'Faturamento',
   pagamento: 'Demonstrativo de Pagamento',
-  analiseConta: 'Demonstrativo de Analise de Conta',
+  analiseConta: 'Demonstrativo de Conta',
 } as const;
 
 export type PastaTipo = keyof typeof PASTAS;
@@ -22,7 +28,12 @@ export const config = {
   },
   paths: {
     root: path.resolve(__dirname, '../..'),
-    downloads: path.resolve(__dirname, '../../downloads'),
+    downloads: (() => {
+      const env = process.env.DOWNLOADS_DIR?.trim();
+      const root = path.resolve(__dirname, '../..');
+      if (env) return path.isAbsolute(env) ? env : path.join(root, env);
+      return resolveDownloadsRoot(root);
+    })(),
     logs: path.resolve(__dirname, '../../logs'),
     screenshots: path.resolve(__dirname, '../../screenshots'),
   },
@@ -44,7 +55,10 @@ export function getPeriodoFromEnv(): { inicio: string; fim: string } {
 
 /** downloads/{Clinica}/{Operadora}/{Tipo}/ */
 export function pastaDemonstrativo(operadoraName: string, tipo: string): string {
-  return path.join(config.paths.downloads, config.clinica, operadoraName, tipo);
+  if (process.env.DOWNLOADS_DIR?.trim()) {
+    return path.join(config.paths.downloads, config.clinica, operadoraName, tipo);
+  }
+  return pathClinicaConvenio(config.clinica, operadoraName, tipo);
 }
 
 /** Cria sempre as 3 pastas padrao, mesmo sem arquivo. */

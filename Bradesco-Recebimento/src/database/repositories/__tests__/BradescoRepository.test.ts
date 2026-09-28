@@ -15,7 +15,8 @@ vi.mock('../../config/index.js', () => ({
 
 // Mock entities
 vi.mock('../../entities/index.js', () => ({
-  Bradesco: class Bradesco {}
+  Bradesco: class Bradesco {},
+  Glosa: class Glosa {}
 }));
 
 describe('BradescoRepository', () => {

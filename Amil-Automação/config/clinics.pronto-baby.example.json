@@ -1,26 +1,80 @@
 [
-  {
-    "name": "Pronto Baby Amil (PB)",
-    "folderName": "Pronto Baby Amil (PB)",
-    "username": "CODIGO_CREDENCIADO",
-    "password": "SENHA"
-  },
-  {
-    "name": "Pronto Baby Amil (Barra)",
-    "folderName": "Pronto Baby Amil (Barra)",
-    "username": "CODIGO_CREDENCIADO",
-    "password": "SENHA"
-  },
-  {
-    "name": "Pronto Baby Amil (CPL)",
-    "folderName": "Pronto Baby Amil (CPL)",
-    "username": "CODIGO_CREDENCIADO",
-    "password": "SENHA"
-  },
-  {
-    "name": "Pronto Baby Amil (IEP)",
-    "folderName": "Pronto Baby Amil (IEP)",
-    "username": "CODIGO_CREDENCIADO",
-    "password": "SENHA"
-  }
+    {
+        "name":  "Pronto Baby Amil (PB)",
+        "folderName":  "Pronto Baby",
+        "convenio":  "Amil",
+        "unitFolder":  "Amil PB",
+        "username":  "CODIGO_CREDENCIADO",
+        "password":  "SENHA",
+        "dateRange":  {
+                          "mode":  "range",
+                          "startMonthYear":  "06/2026",
+                          "endMonthYear":  "09/2026"
+                      }
+    },
+    {
+        "name":  "Pronto Baby Amil (IEP)",
+        "folderName":  "Pronto Baby",
+        "convenio":  "Amil",
+        "unitFolder":  "Amil IEP",
+        "username":  "CODIGO_CREDENCIADO",
+        "password":  "SENHA",
+        "dateRange":  {
+                          "mode":  "range",
+                          "startMonthYear":  "06/2026",
+                          "endMonthYear":  "09/2026"
+                      }
+    },
+    {
+        "name":  "Pronto Baby Amil (Barra)",
+        "folderName":  "Pronto Baby",
+        "convenio":  "Amil",
+        "unitFolder":  "Amil Barra",
+        "username":  "CODIGO_CREDENCIADO",
+        "password":  "SENHA",
+        "dateRange":  {
+                          "mode":  "range",
+                          "startMonthYear":  "06/2026",
+                          "endMonthYear":  "09/2026"
+                      }
+    },
+    {
+        "name":  "Pronto Baby Amil (CPL)",
+        "folderName":  "Pronto Baby",
+        "convenio":  "Amil",
+        "unitFolder":  "Amil CPL",
+        "username":  "CODIGO_CREDENCIADO",
+        "password":  "SENHA",
+        "dateRange":  {
+                          "mode":  "range",
+                          "startMonthYear":  "06/2026",
+                          "endMonthYear":  "09/2026"
+                      }
+    },
+    {
+        "name":  "Pronto Baby Amil (C24H)",
+        "folderName":  "Pronto Baby",
+        "convenio":  "Amil",
+        "unitFolder":  "24h",
+        "username":  "CODIGO_CREDENCIADO",
+        "password":  "SENHA",
+        "dateRange":  {
+                          "mode":  "range",
+                          "startMonthYear":  "06/2026",
+                          "endMonthYear":  "09/2026"
+                      }
+    },
+    {
+        "name":  "Pronto Baby Amil (Home)",
+        "folderName":  "Pronto Baby",
+        "convenio":  "Amil",
+        "unitFolder":  "Home",
+        "username":  "CODIGO_CREDENCIADO",
+        "password":  "SENHA",
+        "dateRange":  {
+                          "mode":  "range",
+                          "startMonthYear":  "06/2026",
+                          "endMonthYear":  "09/2026"
+                      }
+    }
 ]

@@ -3,6 +3,7 @@
   "private": true,
   "description": "Download dos Demonstrativos de Analise de Contas e de Pagamento no Portal Policlin (TISS)",
   "scripts": {
+    "prestart": "node ../scripts/limpar-logs.js --aqui",
     "start": "node baixarDemonstrativosPoliclin.js"
   },
   "dependencies": {

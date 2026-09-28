@@ -3,6 +3,7 @@
   "private": true,
   "description": "Download dos Demonstrativos de Pagamento e Análise de Conta Médica no Portal Caberj",
   "scripts": {
+    "prestart": "node ../scripts/limpar-logs.js --aqui",
     "start": "node baixarDemonstrativosCaberj.js"
   },
   "dependencies": {

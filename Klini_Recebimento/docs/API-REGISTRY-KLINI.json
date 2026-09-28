@@ -1,0 +1,247 @@
+{
+  "registro": "APIs do portal Klini Saude (Java Struts + DWR) — Demonstrativo de Pagamento (PDF por lote) e Demonstrativo de Analise (PDF por guia)",
+  "operadora": "Klini Saude",
+  "escopo": "recebimento",
+  "superficie": "hibrido",
+  "versao": "1.0",
+  "gerado_em": "2026-07-30",
+  "objetivo": "Documento de transferencia: descreve requisicao a requisicao como autenticar e baixar os demonstrativos. Serve para replicar o bot em outro operador e para instruir outra IA sobre como buscar esses dados.",
+  "fontes": [
+    { "tipo": "passo-a-passo/engenharia-reversa", "arquivo": "Recebimento-Klini/docs/PORTAL-KLINI.md", "ressalva": "Documento do MAPEAMENTO inicial. Dois pontos dele foram CORRIGIDOS na implementacao (ver campo `correcoes_ao_doc`): tipoUsuario e a estrategia de troca de prestador." },
+    {
+      "tipo": "codigo-em-producao",
+      "arquivos": [
+        "Recebimento-Klini/src/browser/KliniSession.ts",
+        "Recebimento-Klini/src/services/KliniClient.ts",
+        "Recebimento-Klini/src/services/HttpClient.ts",
+        "Recebimento-Klini/src/services/HtmlParser.ts"
+      ]
+    }
+  ],
+  "correcoes_ao_doc": [
+    "PORTAL-KLINI.md diz tipoUsuario='E' (estabelecimento). ERRADO — 'E' e Estipulante e devolve 'usuario/senha invalido'. O valor correto e **'P' (Prestador)**, confirmado ao vivo em 2026-07-20.",
+    "PORTAL-KLINI.md propunha re-login por prestador (estrategia da Porto). A implementacao usa **atualizaPrestador(<id>) IN-APP**, sem re-login e sem goto — mais leve e preserva o menu."
+  ],
+  "legenda_confianca": {
+    "confirmado_e2e": "Executado contra o portal real e o arquivo resultante foi conferido",
+    "confirmado_ao_vivo": "Observado no trafego/HTML/JS real durante o mapeamento",
+    "descartado": "Caminho testado ao vivo que NAO funciona — registrado para ninguem repetir"
+  },
+
+  "portal": {
+    "operadora": "Klini Saude",
+    "plataforma": "Java Struts + DWR (Direct Web Remoting), app em FRAMES (index.jsp -> frame index_pls.jsp)",
+    "base_url": "https://portalplano.klinisaude.com.br",
+    "encoding_resposta": "latin1 (ISO-8859-1)",
+    "content_type_post": "application/x-www-form-urlencoded",
+    "confianca": "confirmado_e2e"
+  },
+
+  "sessao": {
+    "modelo": "hibrido — login e geracao do token de PDF via BROWSER; listagem e download em HTTP puro (mesmos cookies)",
+    "identificadores": [
+      { "nome": "JSESSIONID", "tipo": "cookie Java", "onde": "header Cookie de toda requisicao HTTP" },
+      { "nome": "prestador", "tipo": "escopo de SESSAO", "observacao": "Nas telas de demonstrativo, CD_PRESTADOR / NM_PRESTADOR / NR_SEQ_PRESTADOR sao HIDDEN setados pela sessao — nao existe dropdown de prestador na tela. Trocar de prestador = atualizaPrestador(<id>) in-app." },
+      { "nome": "scriptSessionId", "tipo": "token DWR (53 chars)", "observacao": "Existe, mas NAO basta: ver endpoint dwr_urlEncode_http (descartado)." }
+    ],
+    "confianca": "confirmado_e2e"
+  },
+
+  "headers_padrao": {
+    "REGRA_CRITICA": "Nas chamadas `.action` os headers tem que ser MINIMOS e o redirect NAO pode ser seguido. Confirmado ao vivo: com Origin/Referer/Accept, e/ou seguindo o redirect, o portal devolve a tela VAZIA (0 linhas). Com o POST minimo sem redirect, devolve os dados (HTTP 200).",
+    "post_action": { "Content-Type": "application/x-www-form-urlencoded", "Cookie": "<cookie jar>" },
+    "get_action_binario": { "Cookie": "<cookie jar>" },
+    "politica_redirect": "manual e NAO seguir nas .action",
+    "set_cookie": "NAO persistir o Set-Cookie das respostas de .action — a sessao vem do browser; deixar o portal sobrescrever INVALIDA a sessao na requisicao seguinte (vira tela de login).",
+    "retry": "4 tentativas, backoff 2s dobrando ate 20s",
+    "confianca": "confirmado_e2e"
+  },
+
+  "autenticacao": {
+    "id": "login",
+    "exige_browser": true,
+    "motivo": "O login passa por DWR (dwr/interface/montarLogin.js), nao e POST de form simples, e ha reCAPTCHA carregado condicionalmente (flag obrigaRecaptcha). HTTP puro seria fragil. NAO ha hash JS da senha.",
+    "url": "https://portalplano.klinisaude.com.br/montaTelaLogin.action",
+    "form": { "nome": "Login", "action": "login.action", "onsubmit": "return false (submit por JS)" },
+    "campos": {
+      "tipoUsuario": "P  <-- Prestador. 'E' (Estipulante) devolve usuario/senha invalido.",
+      "nmUsuario": "<usuario>",
+      "dsSenha": "<senha>",
+      "prestador": "IGNORAR — o <select prestador> do login e uma lista geral irrelevante; nao mexer."
+    },
+    "automacao_usada": {
+      "ferramenta": "Playwright (chromium)",
+      "args": ["--disable-blink-features=AutomationControlled"],
+      "passos": [
+        "goto montaTelaLogin.action (domcontentloaded)",
+        "selectOption select[name=tipoUsuario] = 'P'",
+        "fill #nmUsuario / #dsSenha",
+        "click button[name=btn_entrar] (ou :has-text('Entrar')) — dispara verificarRegras(false)",
+        "esperar em QUALQUER frame: /atualizaPrestador|Contas m[eé]dicas|inv[aá]lid/i (timeout 45s)"
+      ]
+    },
+    "pos_login": {
+      "conta_multi_prestador": "carrega uma tela de selecao IN-APP; cada prestador tem onclick atualizaPrestador(<id>)",
+      "conta_1_prestador": "vai DIRETO para o app com o menu (sem tela de selecao) — tratar os dois casos",
+      "gotcha": "NAO navegar para a .action de selecao avulsa: isso destroi o contexto do app e o menu some. Clicar o elemento in-app (sem goto) fixa o prestador na sessao. Aguardar ~4s de settle do AJAX."
+    },
+    "confianca": "confirmado_e2e"
+  },
+
+  "endpoints": [
+    {
+      "id": "listar_analise",
+      "titulo": "Listar Demonstrativos de Analise do periodo (HTTP PURO)",
+      "metodo": "POST",
+      "path": "/pls_montarTelaDemonstrativoAnalise.action?ieGeraLogAcesso=S",
+      "headers": "MINIMOS (Content-Type + Cookie), sem seguir redirect",
+      "body": {
+        "dtInicio": "DD/MM/AAAA",
+        "dtFinal": "DD/MM/AAAA",
+        "IE_ITENS_MANUAIS": "T",
+        "ieStatus": "OMITIR quando vazio — mandar 'ieStatus=' faz o portal devolver a tela default"
+      },
+      "dominios": {
+        "ieStatus": { "": "todos", "5": "Analisado aguardando liberacao", "2": "Em analise", "4": "Encerrado sem pagamento", "outros": "Liberado / Pago / Recebido" },
+        "IE_ITENS_MANUAIS": "3 opcoes; o bot usa 'T'"
+      },
+      "resposta": { "tipo": "text/html (latin1)", "conteudo": "tabela ja renderizada no servidor (~111KB, ~40 <tr>)" },
+      "parse": {
+        "ancora_das_linhas": "onclick montarRelatorioAnaliseConta(<protocolo>, <prest>, '<T>')",
+        "colunas": { "0": "Todos (checkbox)", "1": "Lote", "2": "Protocolo", "3": "Origem", "4": "Mes comp", "5": "Prestador", "6": "Tipo de guia", "7": "Vl apresentado", "8": "Vl liberado", "9": "Status do protocolo" },
+        "estrategia": "casa as colunas pelo TEXTO do cabecalho (regex por coluna), nao por indice fixo",
+        "chave": "protocolo",
+        "ignorar": "a linha-template (1o argumento nao-numerico)"
+      },
+      "confianca": "confirmado_e2e"
+    },
+    {
+      "id": "abrir_analise_browser",
+      "titulo": "Abrir a tela de Analise no browser (para gerar tokens de PDF)",
+      "metodo": "GET (browser)",
+      "url": "/pls_montarTelaDemonstrativoAnalise.action?ieGeraLogAcesso=S",
+      "observacao": "A tela de ANALISE aceita goto direto — NAO e app-gated como a de pagamento. MAS o goto destroi o menu do app, entao deve ser chamada DEPOIS do fluxo de pagamento.",
+      "filtro": "preencher os 2 inputs cujo value casa /^\\d{2}\\/\\d{2}\\/\\d{4}$/ (De/Ate) e clicar [onclick*=atualizarConsulta] (fallback: :text('Consultar')); aguardar ~3.5s",
+      "confianca": "confirmado_e2e"
+    },
+    {
+      "id": "abrir_pagamento_browser",
+      "titulo": "Abrir o Demonstrativo de Pagamento — SO PELO MENU",
+      "metodo": "navegacao no browser (sem URL direta)",
+      "gotcha_critico": "A tela de pagamento e APP-GATED: acessar a .action por HTTP/goto faz bounce. So carrega navegando pelo menu do app.",
+      "passos": [
+        "no frame que contem /montarTelaDemonstrativoPagamento/i: click [onclick^=\"moverMenu(4)\"] (expande 'Contas medicas'), esperar ~1.2s",
+        "click [onclick*=\"montarTelaDemonstrativoPagamento\"] ('Demonstrativo de retorno')",
+        "achar o frame com /Demonstrativo de pagamento/i, filtrar o periodo, e ler o HTML do frame com /montarRelatorioDemoPag/i"
+      ],
+      "parse": {
+        "ancora_das_linhas": "onclick montarRelatorioDemoPag(<lote>, '2')",
+        "colunas": { "0": "(acoes)", "1": "Lote", "2": "Competencia", "3": "Periodo", "4": "Titulo", "5": "Dt vencimento", "6": "Vl liquido" }
+      },
+      "confianca": "confirmado_e2e"
+    },
+    {
+      "id": "token_pdf_browser",
+      "titulo": "Gerar o token do PDF (DWR) — obrigatoriamente no BROWSER",
+      "tecnica": "substituir window.open por um capturador e disparar a funcao da propria pagina",
+      "hook": "window.__pdfUrls=[]; if(!window.__openHooked){window.__openHooked=1; var oo=window.open; window.open=function(u){window.__pdfUrls.push(String(u)); return null;};}",
+      "gotcha_do_hook": "Injetar como STRING-EVAL, nao como funcao JS — senao o esbuild envolve a funcao (__name) e o hook quebra.",
+      "disparo_pagamento": "f.evaluate(`montarRelatorioDemoPag(${nrSeqLote}, '2')`) — da para reconstruir a chamada",
+      "disparo_analise": "CLICAR o elemento [onclick*=\"montarRelatorioAnaliseConta(<protocolo>,\"] — NAO da para reconstruir a chamada porque o onclick le DOM vivo (document.getElementById(...).value)",
+      "gotcha_seletor": "ancorar o seletor com a VIRGULA ('(<proto>,') senao casa por prefixo (20341 casaria 203412)",
+      "resultado": "URL no formato /pls_imprimirDemonstrativoPagamento.action?relat=<token>",
+      "confianca": "confirmado_e2e"
+    },
+    {
+      "id": "baixar_pdf",
+      "titulo": "Baixar o PDF (HTTP PURO)",
+      "metodo": "GET",
+      "url": "<a URL ...action?relat=<token> capturada no browser>",
+      "headers": "MINIMOS (so Cookie), sem seguir redirect",
+      "validacao": "conferir que os 4 primeiros bytes sao '%PDF'; senao descartar",
+      "confianca": "confirmado_e2e"
+    },
+    {
+      "id": "dwr_urlEncode_http",
+      "titulo": "DWR urlEncode por HTTP puro — NAO FUNCIONA (registrado para nao repetir)",
+      "metodo": "POST",
+      "path": "/dwr/call/plaincall/pls_menu.urlEncode.dwr",
+      "content_type": "text/plain",
+      "body_capturado_real": "callCount=1\\nnextReverseAjaxIndex=0\\nc0-scriptName=pls_menu\\nc0-methodName=urlEncode\\nc0-id=0\\nc0-param0=string:<encodeURIComponent(\"nrSeqLote=24211&ieFuncaoPagamento=2\")>\\nbatchId=0\\ninstanceId=0\\npage=<encodeURIComponent(\"/pls_montarTelaDemonstrativoPagamentoNovaTela.action?ieGeraLogAcesso=S\")>\\nscriptSessionId=<53 chars>",
+      "resposta_esperada": "//#DWR-INSERT //#DWR-REPLY ... dwr.engine._remoteHandleCallback('0','0',\"<token>\")",
+      "resposta_real": "DWR-REPLY SEM _remoteHandleCallback (resultado null, ~280 bytes) — tanto com o scriptSessionId real quanto com um dummy.",
+      "conclusao": "O token so e gerado no contexto DWR ativo da pagina (browser). Por isso o token do PDF vem do browser e so o download e HTTP.",
+      "confianca": "descartado"
+    }
+  ],
+
+  "fluxos": [
+    {
+      "id": "fluxo_completo",
+      "nome": "Baixar PDFs de pagamento (por lote) e de analise (por guia) de uma competencia",
+      "ordem_obrigatoria": "PAGAMENTO ANTES DA ANALISE — o goto da analise destroi o menu do app, que e o unico caminho para a tela de pagamento.",
+      "passos": [
+        "login (browser, tipoUsuario=P)",
+        "para cada prestador da conta: atualizaPrestador(<id>) in-app + capturar cookies",
+        "abrir_pagamento_browser (pelo menu) -> filtrar competencia -> ler lotes",
+        "para cada lote: token_pdf_browser (eval montarRelatorioDemoPag) -> baixar_pdf",
+        "abrir_analise_browser (goto) -> filtrar competencia -> ler guias",
+        "para cada protocolo: token_pdf_browser (click) -> baixar_pdf",
+        "OU: listar_analise por HTTP puro (mais rapido) e usar o browser so para os tokens"
+      ],
+      "saida": "SO PDF (decisao do usuario) — subpasta por prestador",
+      "confianca": "confirmado_e2e"
+    }
+  ],
+
+  "otimizacoes_implementadas": {
+    "batch_de_token": "gerarUrlsPdfAnaliseBatch: clica os elementos em lotes de ~5 com os window.open concorrentes, coleta TODAS as URLs e casa cada uma ao seu protocolo DECODIFICANDO o token: base64(relat) -> texto com nrSeqProtocolo=<n>.",
+    "cache_de_frame": "guardar o frame de dados (dataFrame) em vez de re-escanear todos os frames a cada PDF",
+    "resultado": "~164s para o conjunto completo (era sequencial)",
+    "retry": "modo --retry-falhas rebaixa apenas os itens que falharam"
+  },
+
+  "gotchas": [
+    "tipoUsuario = 'P' (Prestador). 'E' = Estipulante e devolve 'usuario/senha invalido'.",
+    "O <select prestador> da tela de login e lista geral IRRELEVANTE — nao mexer nele.",
+    "Trocar de prestador = clicar atualizaPrestador(<id>) IN-APP. Navegar para a .action de selecao destroi o app e some o menu.",
+    "Conta de 1 prestador NAO mostra tela de selecao — vai direto ao app. Tratar os dois casos no login.",
+    "Tela de PAGAMENTO e app-gated: so pelo MENU (moverMenu(4) -> Demonstrativo de retorno). Por HTTP/goto da bounce.",
+    "Tela de ANALISE aceita goto na .action, MAS o goto destroi o menu — fazer o pagamento primeiro.",
+    "Nas .action: headers MINIMOS e NAO seguir redirect. Com Origin/Referer/Accept ou seguindo redirect, o portal devolve tela VAZIA (0 linhas) com HTTP 200 — falha silenciosa, nao da erro.",
+    "NAO persistir Set-Cookie das respostas de .action — invalida a sessao vinda do browser.",
+    "Omitir ieStatus quando vazio; 'ieStatus=' faz o portal devolver a tela default.",
+    "O hook de window.open precisa ser injetado por STRING-EVAL (o esbuild envolve funcoes com __name e quebra o hook).",
+    "Seletor do PDF de analise ancorado na virgula: '(<protocolo>,' — senao casa por prefixo (20341 x 203412).",
+    "O onclick da analise le DOM vivo — nao da para reconstruir a chamada, tem que CLICAR o elemento.",
+    "Sempre validar que o PDF baixado comeca com '%PDF'.",
+    "Guarda extra: decodificar o token e conferir que o nrSeqProtocolo bate com o protocolo pedido (evita baixar o PDF errado)."
+  ],
+
+  "validacao": {
+    "escopo": "Validado nos 4 convenios do grupo: prontobaby (2 prestadores com dados), cpl (1 prestador com dados), c24hs e prosil (0 = sem movimento no periodo).",
+    "desempenho": "~164s com paralelizacao (cache de frame + download em lotes de 6)",
+    "saida": "SO PDF, por decisao do usuario",
+    "nao_coberto": [
+      "Encoding: o doc marcava 'confirmar latin1' como pendente; o codigo decodifica latin1 e funcionou, mas nao houve teste dedicado de acentuacao",
+      "Os demais valores de ieStatus (so '' e o default foram exercitados)",
+      "Extracao de dados estruturados (CSV/Excel) da analise — a saida final ficou so PDF"
+    ]
+  },
+
+  "portabilidade": {
+    "reutilizavel_em_portais_struts_dwr": [
+      "Padrao 'tela .action renderizada no servidor' -> raspagem HTTP da tabela funciona",
+      "Padrao DWR: POST /dwr/call/plaincall/<script>.<metodo>.dwr com corpo em texto plano e resposta _remoteHandleCallback",
+      "ARMADILHA GERAL: token DWR costuma ser browser-bound — testar cedo se replica em HTTP puro antes de desenhar o bot",
+      "Tecnica generica: hookar window.open no browser para capturar a URL de download gerada por JS",
+      "Apps em frames: procurar o conteudo varrendo page.frames(), nao so o mainFrame"
+    ],
+    "especifico_desta_operadora": [
+      "Host portalplano.klinisaude.com.br",
+      "tipoUsuario='P' e os nomes de campo (nmUsuario, dsSenha)",
+      "Nomes das .action e das funcoes JS (montarRelatorioDemoPag, montarRelatorioAnaliseConta, atualizaPrestador, moverMenu(4))",
+      "A regra de headers minimos nas .action (pode ser especifica desta instalacao/WAF)"
+    ]
+  }
+}

@@ -1,8 +1,11 @@
 import 'dotenv/config';
 import path from 'path';
 import { fileURLToPath } from 'url';
+import { createRequire } from 'module';
 
 const __dirname = path.dirname(fileURLToPath(import.meta.url));
+const require = createRequire(import.meta.url);
+const { resolveDownloadsRoot, pathDemonstrativoPagamento, resolveEmpresa } = require(path.join(path.resolve(__dirname, '../..'), '..', 'lib', 'clinicaDownloads.js'));
 
 export const config = {
   portalUrl: process.env.PORTAL_URL || '',
@@ -12,7 +15,12 @@ export const config = {
   },
   paths: {
     root: path.resolve(__dirname, '../..'),
-    downloads: path.resolve(__dirname, '../../downloads'),
+    downloads: (() => {
+      const env = process.env.DOWNLOADS_DIR?.trim();
+      const root = path.resolve(__dirname, '../..');
+      if (env) return path.isAbsolute(env) ? env : path.join(root, env);
+      return resolveDownloadsRoot(root);
+    })(),
     logs: path.resolve(__dirname, '../../logs'),
     screenshots: path.resolve(__dirname, '../../screenshots'),
   },
@@ -21,6 +29,17 @@ export const config = {
   /** Janela maxima de dias no filtro do portal */
   maxDiasJanela: 90,
 };
+
+export const CONVENIO = process.env.CONVENIO?.trim() || 'Santa Casa SJC';
+
+/** Cada empresa do companies.local.json é a clínica; a operadora é o convênio. */
+export function pastaExtrato(nomeEmpresa: string, unidadeId: string): string {
+  if (process.env.DOWNLOADS_DIR?.trim()) {
+    return path.join(config.paths.downloads, nomeEmpresa, unidadeId);
+  }
+  const { clinica, subclinica } = resolveEmpresa(nomeEmpresa);
+  return pathDemonstrativoPagamento(clinica, CONVENIO, subclinica);
+}
 
 export function getPeriodoFromEnv(): { inicio: string; fim: string } {
   return {

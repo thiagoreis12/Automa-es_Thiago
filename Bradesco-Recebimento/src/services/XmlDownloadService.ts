@@ -50,14 +50,18 @@ export class XmlDownloadService {
   private readonly numeroControle: string;
   private readonly outputBaseDir: string;
 
+  private readonly flatOutput: boolean;
+
   constructor(
     apiClient: ApiClient,
     numeroControle: string,
-    outputBaseDir: string = join(config.downloadsDir, 'XML')
+    outputBaseDir: string = config.outputDirs.conta,
+    flatOutput: boolean = config.outputDirs.flat
   ) {
     this.apiClient = apiClient;
     this.numeroControle = numeroControle;
     this.outputBaseDir = outputBaseDir;
+    this.flatOutput = flatOutput;
   }
 
   /**
@@ -109,7 +113,9 @@ export class XmlDownloadService {
       return { protocolo: protocolo.codProtocolo, arquivos: [], erro: 'resposta nao e ZIP' };
     }
 
-    const destDir = join(this.outputBaseDir, sanitizeSegment(empresa));
+    const destDir = this.flatOutput
+      ? this.outputBaseDir
+      : join(this.outputBaseDir, sanitizeSegment(empresa));
     if (!existsSync(destDir)) {
       mkdirSync(destDir, { recursive: true });
     }

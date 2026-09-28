@@ -9,7 +9,7 @@ import { BrowserContext, Cookie } from 'playwright';
 import { logger } from '@utils/logger';
 
 const BASE_URL = 'https://wwws.bradescosaude.com.br';
-const REQUEST_TIMEOUT_MS = 30000;
+const REQUEST_TIMEOUT_MS = parseInt(process.env.API_TIMEOUT_MS || '60000', 10);
 
 /** AbortSignal com timeout — sem isso, um fetch que trava fica pendurado pra sempre. */
 function timeoutSignal(): AbortSignal {
@@ -36,6 +36,7 @@ export interface DownloadResponse {
  */
 export class ApiClient {
   private cookies: Cookie[] = [];
+  private context: BrowserContext | null = null;
   private readonly baseUrl: string;
 
   constructor(baseUrl: string = BASE_URL) {
@@ -46,6 +47,7 @@ export class ApiClient {
    * Atualiza cookies a partir do contexto do Playwright
    */
   async updateCookiesFromContext(context: BrowserContext): Promise<void> {
+    this.context = context;
     this.cookies = await context.cookies();
     logger.debug(`ApiClient: ${this.cookies.length} cookies capturados`);
   }
@@ -79,12 +81,28 @@ export class ApiClient {
     };
   }
 
+  /** Headers para Playwright (cookies ja vao no contexto; nao duplicar Cookie). */
+  private getPlaywrightHeaders(): Record<string, string> {
+    const { Cookie: _cookie, ...rest } = this.getDefaultHeaders();
+    return rest;
+  }
+
   /**
    * Realiza requisicao GET
    */
   async get(endpoint: string): Promise<ApiResponse> {
     const url = endpoint.startsWith('http') ? endpoint : `${this.baseUrl}${endpoint}`;
     logger.debug(`GET: ${url}`);
+
+    if (this.context) {
+      const response = await this.context.request.get(url, {
+        timeout: REQUEST_TIMEOUT_MS,
+        headers: this.getPlaywrightHeaders(),
+        maxRedirects: 10,
+      });
+      const html = await response.text();
+      return { status: response.status(), html, headers: response.headers() };
+    }
 
     const response = await fetch(url, {
       method: 'GET',
@@ -125,6 +143,23 @@ export class ApiClient {
       }
     }
 
+    if (this.context) {
+      const response = await this.context.request.post(url, {
+        timeout: REQUEST_TIMEOUT_MS,
+        headers: {
+          ...this.getPlaywrightHeaders(),
+          'Content-Type': 'application/x-www-form-urlencoded',
+        },
+        // Corpo ja serializado: `form` recebe um objeto e perderia os campos
+        // repetidos (ex: __checkbox_resumoCiaVosSelecionadas), que o portal
+        // espera uma vez por operadora.
+        data: params.toString(),
+        maxRedirects: 10,
+      });
+      const html = await response.text();
+      return { status: response.status(), html, headers: response.headers() };
+    }
+
     const response = await fetch(url, {
       method: 'POST',
       headers: {
@@ -157,6 +192,24 @@ export class ApiClient {
   async downloadBuffer(endpoint: string): Promise<DownloadResponse> {
     const url = endpoint.startsWith('http') ? endpoint : `${this.baseUrl}${endpoint}`;
     logger.debug(`DOWNLOAD: ${url}`);
+
+    if (this.context) {
+      const response = await this.context.request.get(url, {
+        timeout: REQUEST_TIMEOUT_MS,
+        headers: this.getPlaywrightHeaders(),
+        maxRedirects: 10,
+      });
+      const arrayBuffer = await response.body();
+      const contentType = response.headers()['content-type'] || '';
+      const contentDisposition = response.headers()['content-disposition'] || '';
+      return {
+        status: response.status(),
+        buffer: Buffer.from(arrayBuffer),
+        contentType,
+        contentDisposition,
+        suggestedFilename: parseFilenameFromDisposition(contentDisposition),
+      };
+    }
 
     const response = await fetch(url, {
       method: 'GET',
@@ -196,6 +249,31 @@ export class ApiClient {
       } else {
         params.append(key, value);
       }
+    }
+
+    if (this.context) {
+      const response = await this.context.request.post(url, {
+        timeout: REQUEST_TIMEOUT_MS,
+        headers: {
+          ...this.getPlaywrightHeaders(),
+          'Content-Type': 'application/x-www-form-urlencoded',
+        },
+        // Corpo ja serializado: `form` recebe um objeto e perderia os campos
+        // repetidos (ex: __checkbox_resumoCiaVosSelecionadas), que o portal
+        // espera uma vez por operadora.
+        data: params.toString(),
+        maxRedirects: 10,
+      });
+      const arrayBuffer = await response.body();
+      const contentType = response.headers()['content-type'] || '';
+      const contentDisposition = response.headers()['content-disposition'] || '';
+      return {
+        status: response.status(),
+        buffer: Buffer.from(arrayBuffer),
+        contentType,
+        contentDisposition,
+        suggestedFilename: parseFilenameFromDisposition(contentDisposition),
+      };
     }
 
     const response = await fetch(url, {

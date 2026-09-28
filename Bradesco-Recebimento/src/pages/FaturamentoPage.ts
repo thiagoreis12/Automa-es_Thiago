@@ -19,7 +19,8 @@ const PAGE_SELECTORS = {
   ],
 } as const;
 
-const MENU_WAIT_MS = 45000;
+const MENU_WAIT_MS = parseInt(process.env.MENU_WAIT_MS || '90000', 10);
+const ANALISE_CONTA_SETTLE_MS = parseInt(process.env.ANALISE_CONTA_SETTLE_MS || '5000', 10);
 
 /**
  * Page Object para a pagina de Faturamento
@@ -31,6 +32,7 @@ export class FaturamentoPage extends BasePage {
    */
   async dismissOverlays(): Promise<void> {
     const selectors = [
+      'button:has-text("Aceitar todos")',
       'button:has-text("Aceitar cookies")',
       'button:has-text("Fechar")',
       '.bs-modal__close-btn',
@@ -52,6 +54,11 @@ export class FaturamentoPage extends BasePage {
     await this.closeModal();
   }
 
+  private isNavigationError(err: unknown): boolean {
+    const msg = err instanceof Error ? err.message : String(err);
+    return msg.includes('Execution context was destroyed') || msg.includes('navigation');
+  }
+
   /**
    * Aguarda o portal montar o menu dinamico (JSON em #ListaN1 -> montarNovoMenu)
    */
@@ -61,30 +68,40 @@ export class FaturamentoPage extends BasePage {
     while (Date.now() < deadline) {
       await this.dismissOverlays();
 
-      const state = await this.page.evaluate(() => {
-        const listaRaw = document.getElementById('ListaN1')?.textContent?.trim() || '[]';
-        let listaCount = 0;
-        try {
-          const parsed = JSON.parse(listaRaw);
-          listaCount = Array.isArray(parsed) ? parsed.length : 0;
-        } catch {
-          listaCount = -1;
+      let state: { listaCount: number; buttons: { class: string; text: string }[] };
+      try {
+        state = await this.page.evaluate(() => {
+          const listaRaw = document.getElementById('ListaN1')?.textContent?.trim() || '[]';
+          let listaCount = 0;
+          try {
+            const parsed = JSON.parse(listaRaw);
+            listaCount = Array.isArray(parsed) ? parsed.length : 0;
+          } catch {
+            listaCount = -1;
+          }
+
+          const montar = (window as { montarNovoMenu?: () => void }).montarNovoMenu;
+          if (typeof montar === 'function' && listaCount > 0) {
+            montar();
+          }
+
+          const buttons = Array.from(
+            document.querySelectorAll('button.button_novo_menu, button[class*="cortina-"]')
+          ).map((button) => ({
+            class: button.className,
+            text: (button.textContent || '').replace(/\s+/g, ' ').trim(),
+          }));
+
+          return { listaCount, buttons };
+        });
+      } catch (err) {
+        if (this.isNavigationError(err)) {
+          await this.page.waitForLoadState('domcontentloaded').catch(() => {});
+          await this.wait(1000);
+          continue;
         }
-
-        const montar = (window as { montarNovoMenu?: () => void }).montarNovoMenu;
-        if (typeof montar === 'function' && listaCount > 0) {
-          montar();
-        }
-
-        const buttons = Array.from(
-          document.querySelectorAll('button.button_novo_menu, button[class*="cortina-"]')
-        ).map((button) => ({
-          class: button.className,
-          text: (button.textContent || '').replace(/\s+/g, ' ').trim(),
-        }));
-
-        return { listaCount, buttons };
-      });
+        throw err;
+      }
 
       if (state.buttons.length > 0) {
         logger.info(
@@ -109,10 +126,12 @@ export class FaturamentoPage extends BasePage {
    */
   private async ensureHomeReady(): Promise<void> {
     await this.page.waitForLoadState('domcontentloaded');
+    await this.wait(2000);
 
     if (!this.page.url().includes('novaHomeSaudeReferenciado')) {
       logger.info('Navegando para home do portal...');
       await this.page.goto(HOME_URL, { waitUntil: 'domcontentloaded' });
+      await this.wait(2000);
     }
 
     await this.waitForDynamicMenu();
@@ -156,7 +175,8 @@ export class FaturamentoPage extends BasePage {
   async openAnaliseConta(): Promise<void> {
     logger.info('Aguardando menu Analise de Conta Medica...');
     await this.clickFirstVisible(PAGE_SELECTORS.analiseContaFallbacks, 'Analise de Conta Medica');
-    await this.wait(2000);
+    await this.page.waitForLoadState('domcontentloaded').catch(() => {});
+    await this.wait(ANALISE_CONTA_SETTLE_MS);
   }
 
   async closeModal(): Promise<void> {

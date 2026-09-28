@@ -149,4 +149,10 @@ def load_settings() -> Settings:
         clinica_name=str(clinica.get("name", "Clinica")),
         jobs=jobs,
         periodos=periodos,
+        output_dir=(
+            Path(os.getenv("DOWNLOADS_DIR", "").strip())
+            if os.getenv("DOWNLOADS_DIR", "").strip()
+            and Path(os.getenv("DOWNLOADS_DIR", "").strip()).is_absolute()
+            else ROOT / (os.getenv("DOWNLOADS_DIR", "").strip() or "downloads")
+        ),
     )

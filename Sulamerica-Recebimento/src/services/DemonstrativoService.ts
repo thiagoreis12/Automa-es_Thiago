@@ -4,12 +4,18 @@ import { logger } from '../utils/logger.js';
 import { config, getDatasConsulta } from '../config/index.js';
 import * as fs from 'fs';
 import * as path from 'path';
+import { createRequire } from 'module';
 
-// DP (Demonstrativo de Pagamento) e DC (Demonstrativo de Contas/Crédito) vao
-// em subpastas separadas dentro da pasta da empresa, pra nao misturar os
-// dois tipos de arquivo.
+const require = createRequire(import.meta.url);
+const clinicaDownloads = require(path.join(process.cwd(), '..', 'lib', 'clinicaDownloads.js'));
+
+const LEGACY_LAYOUT = Boolean(process.env.DOWNLOADS_DIR?.trim());
+
+// DP (Demonstrativo de Pagamento) e DC (Demonstrativo de Conta)
 export function pastaPorTipo(tipo: 'DP' | 'DC'): string {
-  return tipo === 'DP' ? 'Demonstrativo Pagamento' : 'Demonstrativo Contas';
+  return tipo === 'DP'
+    ? clinicaDownloads.PASTA_DEMONSTRATIVO_PAGAMENTO
+    : clinicaDownloads.PASTA_DEMONSTRATIVO_CONTA;
 }
 
 export interface IDemonstrativoResult {
@@ -433,18 +439,21 @@ export class DemonstrativoService {
       fs.mkdirSync(downloadsPath, { recursive: true });
     }
 
-    // Cria subpasta com data atual e, dentro dela, a subpasta da empresa
-    // (downloads/{data}/{subDir}/) para isolar os XMLs/ZIPs por CNPJ. Dentro
-    // dela, DP (Demonstrativo de Pagamento) e DC (Demonstrativo de Contas)
-    // vao em subpastas separadas para nao misturar os dois tipos de arquivo.
-    const hoje = new Date().toISOString().split('T')[0];
-    const subPasta = path.join(downloadsPath, hoje, this.subDir);
-    if (!fs.existsSync(subPasta)) {
-      fs.mkdirSync(subPasta, { recursive: true });
-    }
+    const operadora = config.convenio || 'SulAmérica';
+    const { clinica, subclinica: sub } = clinicaDownloads.resolveEmpresa(this.subDir);
 
     for (const xml of xmls) {
-      const pastaTipo = path.join(subPasta, pastaPorTipo(xml.tipo));
+      let pastaTipo: string;
+      if (LEGACY_LAYOUT) {
+        const hoje = new Date().toISOString().split('T')[0];
+        const subPasta = path.join(downloadsPath, hoje, this.subDir);
+        if (!fs.existsSync(subPasta)) fs.mkdirSync(subPasta, { recursive: true });
+        pastaTipo = path.join(subPasta, pastaPorTipo(xml.tipo));
+      } else if (xml.tipo === 'DP') {
+        pastaTipo = clinicaDownloads.pathDemonstrativoPagamento(clinica, operadora, sub);
+      } else {
+        pastaTipo = clinicaDownloads.pathDemonstrativoConta(clinica, operadora, sub);
+      }
       if (!fs.existsSync(pastaTipo)) {
         fs.mkdirSync(pastaTipo, { recursive: true });
       }
@@ -478,8 +487,7 @@ export class DemonstrativoService {
       } catch (err) {
         logger.warn(`  → Falha ao extrair XML de ${nomeArquivo}: ${(err as Error).message}`);
       }
+      logger.info(`  → Pasta: ${pastaTipo}`);
     }
-
-    logger.info(`  → Pasta: ${subPasta}`);
   }
 }

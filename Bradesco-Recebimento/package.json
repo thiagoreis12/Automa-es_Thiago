@@ -4,7 +4,9 @@
   "description": "Robo de automacao profissional para Bradesco Saude - Referenciados",
   "main": "dist/index.js",
   "scripts": {
+    "prestart": "node ../scripts/limpar-logs.js --aqui",
     "start": "node dist/index.js",
+    "predev": "node ../scripts/limpar-logs.js --aqui",
     "dev": "tsx src/index.ts",
     "capture": "tsx src/scripts/captureApis.ts",
     "build": "tsc",
