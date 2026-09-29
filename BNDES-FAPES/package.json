@@ -3,6 +3,7 @@
   "private": true,
   "description": "Download dos Demonstrativos de Pagamento e Contas (BNDES/FAPES) no Portal Conecta Saúde",
   "scripts": {
+    "prestart": "node ../scripts/limpar-logs.js --aqui",
     "start": "node baixarDemonstrativosConectaSaude.js",
     "login": "node loginInicial.js"
   },

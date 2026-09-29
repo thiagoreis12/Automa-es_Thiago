@@ -27,6 +27,7 @@
  */
 
 const puppeteer = require('puppeteer');
+const { isForceRedownload } = require('../lib/forceRedownload.js');
 const fs = require('fs');
 const path = require('path');
 const { USUARIO, SENHA, URL_BASE, mesDentroDoPeriodo, PASTA_SAIDA, PASTA_DEBUG, HEADLESS, pastaDemonstrativo } = require('./config.js');
@@ -123,6 +124,7 @@ async function aguardarNovoDownload(pasta, arquivosAntes, timeoutMs = 60000) {
 }
 
 function arquivoJaBaixado(pastaTipo, prefixo) {
+  if (isForceRedownload()) return false;
   if (!fs.existsSync(pastaTipo)) return false;
   return fs.readdirSync(pastaTipo).some((f) => f.startsWith(prefixo));
 }

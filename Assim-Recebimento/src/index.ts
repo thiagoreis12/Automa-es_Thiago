@@ -4,7 +4,7 @@ import { logger, logHeader, logEtapa, logSuccess } from './utils/logger.js';
 import { getCompanyArg, getPeriodoArgs } from './utils/cli.js';
 import { selecionarPrestador, perguntarPeriodo } from './utils/menu.js';
 import { sanitizeForFilename } from './utils/sanitize.js';
-import { config } from './config/index.js';
+import { config, dirDemonstrativoConta } from './config/index.js';
 import { loadCompanies, getConfiguredCompanies, getCompanyById, type Company } from './config/companies.js';
 import { resolverPeriodos, resolverOverride, anoMesCorrente } from './config/periodos.js';
 import { AssimClient } from './services/AssimClient.js';
@@ -50,7 +50,7 @@ async function processarEmpresa(company: Company, periodos: string[]): Promise<v
 
   const nomeEmpresa = sanitizeForFilename(company.name);
   // Subpasta por empresa (regra do projeto): downloads/{name}/ — isola XMLs+XLSX.
-  const downloadsDir = path.join(config.paths.downloads, nomeEmpresa);
+  const downloadsDir = dirDemonstrativoConta(company.name);
 
   const client = new AssimClient(company);
 

@@ -3,6 +3,7 @@
   "private": true,
   "description": "Download dos XML de Demonstrativo de Pagamento e Análise de Contas no Portal Assefaz (GuiasTISS)",
   "scripts": {
+    "prestart": "node ../scripts/limpar-logs.js --aqui",
     "start": "node baixarDemonstrativo.js"
   },
   "dependencies": {

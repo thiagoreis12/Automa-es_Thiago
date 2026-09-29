@@ -15,9 +15,18 @@
  */
 
 const puppeteer = require('puppeteer');
+const { isForceRedownload } = require('../lib/forceRedownload.js');
 const fs = require('fs');
 const path = require('path');
-const { USUARIO, SENHA, URL_PORTAL, MESES_ALVO, PASTA_SAIDA, HEADLESS } = require('./config.js');
+const {
+  USUARIO,
+  SENHA,
+  URL_PORTAL,
+  MESES_ALVO,
+  HEADLESS,
+  detectarClinica,
+  pastaDemonstrativo,
+} = require('./config.js');
 const { criarCapturaHeader, baixarXmlViaApi, instalarCapturaHeadersApi } = require('./downloadApi.js');
 
 const MESES_INGLES = {
@@ -442,6 +451,7 @@ function contarArquivosMes(pastaDownload, mes) {
 }
 
 function linhaJaBaixada(pastaDownload, mes, indice) {
+  if (isForceRedownload()) return false;
   if (!fs.existsSync(pastaDownload)) return false;
   const prefixo = prefixoLinha(mes, indice);
   return fs.readdirSync(pastaDownload).some((f) => f.startsWith(prefixo) && f.endsWith('.xml'));
@@ -705,7 +715,7 @@ async function processarMes(page, mes, pastaDownload) {
   }
 
   const jaBaixados = contarArquivosMes(pastaDownload, mes);
-  if (jaBaixados >= totalLinhas) {
+  if (!isForceRedownload() && jaBaixados >= totalLinhas) {
     log(`⏭️ Mês ${mes.label} já tem ${jaBaixados} arquivo(s) — pulando.`);
     return;
   }
@@ -759,6 +769,17 @@ async function processarMes(page, mes, pastaDownload) {
   }
 }
 
+async function configurarPastaDownload(browser, pastaDownload) {
+  await garantirPasta(pastaDownload);
+  const browserClient = await browser.target().createCDPSession();
+  await browserClient.send('Browser.setDownloadBehavior', {
+    behavior: 'allow',
+    downloadPath: pastaDownload,
+    eventsEnabled: true,
+  });
+  return browserClient;
+}
+
 async function criarBrowser() {
   const executablePath = resolverChrome();
   const launchOptions = HEADLESS
@@ -797,16 +818,7 @@ async function criarBrowser() {
     await dialog.accept().catch(() => {});
   });
 
-  await garantirPasta(PASTA_SAIDA);
-  // Nível browser (não por página): cobre downloads disparados em popups/novas
-  // abas também, não só na aba principal — necessário pois o link "(Download)"
-  // do painel de notificações pode abrir o arquivo numa nova aba.
-  const browserClient = await browser.target().createCDPSession();
-  await browserClient.send('Browser.setDownloadBehavior', {
-    behavior: 'allow',
-    downloadPath: PASTA_SAIDA,
-    eventsEnabled: true,
-  });
+  const browserClient = await configurarPastaDownload(browser, pastaDemonstrativo('conta'));
   browserClient.on('Browser.downloadWillBegin', (e) => {
     log(`⬇️ Download iniciado: ${e.suggestedFilename || '(sem nome)'}`);
   });
@@ -822,15 +834,17 @@ async function criarBrowser() {
 }
 
 async function executarAutomacao() {
-  await garantirPasta(PASTA_SAIDA);
-
   let browser;
+  let pastaDownload = pastaDemonstrativo('conta');
   try {
     const sessao = await criarBrowser();
     browser = sessao.browser;
     const page = sessao.page;
 
     await fazerLogin(page);
+    await detectarClinica(page);
+    pastaDownload = pastaDemonstrativo('conta');
+    await configurarPastaDownload(browser, pastaDownload);
     await abrirProducaoDemonstrativo(page);
 
     for (const mesTexto of MESES_ALVO) {
@@ -840,7 +854,7 @@ async function executarAutomacao() {
       log('');
       log(`========== Mês ${mes.label} ==========`);
       try {
-        await processarMes(page, mes, PASTA_SAIDA);
+        await processarMes(page, mes, pastaDownload);
       } catch (err) {
         log(`❌ Erro no mês ${mes.label}: ${err.message}`);
         FALHAS.push(`${mes.label} (fatal)`);
@@ -863,7 +877,7 @@ process.on('SIGTERM', () => gracefulShutdown('SIGTERM'));
 
 (async () => {
   log('🚀 Iniciando automação Hapvida — Produção | Demonstrativo');
-  log(`📁 Pasta de saída: ${PASTA_SAIDA}`);
+  log(`📁 Pasta de saída: ${pastaDemonstrativo('conta')}`);
   log(`📅 Meses: ${MESES_ALVO.join(', ')}`);
   log(`🖥️ Modo: ${HEADLESS ? 'headless (segundo plano)' : 'janela visível/minimizada'}`);
 

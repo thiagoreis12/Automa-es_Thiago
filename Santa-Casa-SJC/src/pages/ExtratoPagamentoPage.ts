@@ -2,7 +2,7 @@ import type { Page } from 'playwright';
 import * as fs from 'fs';
 import * as path from 'path';
 import { BasePage } from './BasePage.js';
-import { config } from '../config/index.js';
+import { config, pastaExtrato } from '../config/index.js';
 import type { RelatorioConfig } from '../config/companies.js';
 import { logger } from '../utils/logger.js';
 import { sleep, sanitizeForFilename } from '../utils/retry.js';
@@ -11,6 +11,40 @@ function parseBrDate(s: string): { day: number; month: number; year: number } {
   const [d, m, y] = s.split('/').map(Number);
   return { day: d, month: m - 1, year: y };
 }
+
+/** Uma linha do grid do Extrato de Pagamento = um repasse (NF ou "REC" de glosa). */
+export interface LinhaExtrato {
+  /** id do <select id="ext-relatorios-N"> daquela linha */
+  selectId: string;
+  /** posicao no grid (0-based) */
+  ordem: number;
+  competencia: string;
+  idNotaFiscal: string;
+  cdRepasse: string;
+  liqPago: string;
+  prevPgto: string;
+  dtPagamento: string;
+}
+
+export interface LinhaBaixada {
+  linha: LinhaExtrato;
+  arquivo: string | null;
+  erro?: string;
+}
+
+/** Lê todas as linhas do grid sem baixar nada. String p/ evitar o helper __name do tsx. */
+const EVAL_LINHAS_EXTRATO = `(() => {
+  const T = (el) => (el && el.textContent || '').replace(/\\s+/g, ' ').trim();
+  return Array.from(document.querySelectorAll('select[id^="ext-relatorios"]')).map((sel, i) => {
+    const tr = sel.closest('tr');
+    const tds = tr ? Array.from(tr.querySelectorAll('td')).map(T) : [];
+    return {
+      selectId: sel.id, ordem: i,
+      competencia: tds[0] || '', idNotaFiscal: tds[1] || '',
+      liqPago: tds[11] || '', prevPgto: tds[12] || '', dtPagamento: tds[13] || '', cdRepasse: tds[14] || '',
+    };
+  });
+})()`;
 
 export class ExtratoPagamentoPage extends BasePage {
   private readonly relatorio: RelatorioConfig;
@@ -127,11 +161,8 @@ export class ExtratoPagamentoPage extends BasePage {
     inicio: string,
     fim: string
   ): Promise<string | null> {
-    const dir = path.join(
-      config.paths.downloads,
-      sanitizeForFilename(operadoraName),
-      sanitizeForFilename(unidadeId)
-    );
+    const dir = pastaExtrato(sanitizeForFilename(operadoraName), sanitizeForFilename(unidadeId));
+
     fs.mkdirSync(dir, { recursive: true });
 
     const prefix = this.relatorio.filePrefix || 'relatorio';
@@ -212,21 +243,156 @@ export class ExtratoPagamentoPage extends BasePage {
     }
   }
 
+  /** Lê todas as linhas de repasse do grid atual (após pesquisar). */
+  async listarLinhas(): Promise<LinhaExtrato[]> {
+    return (await this.page.evaluate(EVAL_LINHAS_EXTRATO)) as LinhaExtrato[];
+  }
+
+  /**
+   * Baixa o relatorio configurado (ex.: Rel. Pag. Prestador) de UMA linha do grid,
+   * acionando o <select id="ext-relatorios-N"> daquela linha.
+   */
+  async baixarLinha(
+    linha: LinhaExtrato,
+    operadoraName: string,
+    unidadeId: string
+  ): Promise<string | null> {
+    const dir = pastaExtrato(sanitizeForFilename(operadoraName), sanitizeForFilename(unidadeId));
+
+    fs.mkdirSync(dir, { recursive: true });
+
+    const prefix = this.relatorio.filePrefix || 'relatorio';
+    const comp = (linha.competencia || 'sem-comp').replace(/\//g, '-');
+    const ord = String(linha.ordem + 1).padStart(2, '0');
+    const rep = sanitizeForFilename(linha.cdRepasse || 'sem-rep').replace(/\s+/g, '');
+    const nf = sanitizeForFilename(linha.idNotaFiscal || 'sem-nf').replace(/\s+/g, '-');
+    const dtMatch = (linha.dtPagamento || '').match(/\d{2}\/\d{2}\/\d{4}/);
+    const dt = dtMatch ? dtMatch[0].replace(/\//g, '-') : 'sem-dt';
+    // 'ord' (posicao no grid) garante 1 arquivo por linha, mesmo NF paga em parcelas;
+    // re-rodar sobrescreve os mesmos nomes (idempotente).
+    const filePath = path.join(dir, `${prefix}_${comp}_${ord}_rep${rep}_${nf}_${dt}.pdf`);
+
+    const resetSelect = () =>
+      this.page.locator(`#${linha.selectId}`).selectOption('0').catch(() => {});
+
+    const popupPromise = this.page.context().waitForEvent('page', { timeout: 30000 });
+    await this.page.locator(`#${linha.selectId}`).selectOption(this.relatorio.value);
+
+    let popup;
+    try {
+      popup = await popupPromise;
+    } catch {
+      logger.warn(`Linha ${linha.ordem + 1} (${linha.idNotaFiscal}): nenhuma aba nova`);
+      await resetSelect();
+      return null;
+    }
+
+    await popup.waitForLoadState('domcontentloaded').catch(() => {});
+    await sleep(1500);
+    const url = popup.url();
+
+    try {
+      // Politica: baixa TUDO. Nao deduplica e nao descarta por tamanho —
+      // toda linha do grid vira um arquivo (mesmo repasse repetido / relatorio pequeno).
+      const saveBody = (body: Buffer): string | null => {
+        if (body.length === 0) {
+          logger.warn(`Linha ${linha.ordem + 1}: resposta vazia (0 bytes)`);
+          return null;
+        }
+        const isPdf = body.length > 4 && body.subarray(0, 4).toString() === '%PDF';
+        const alvo = isPdf ? filePath : filePath.replace(/\.pdf$/i, '.bin');
+        fs.writeFileSync(alvo, body);
+        logger.info(
+          `  linha ${linha.ordem + 1} ${linha.competencia} ${linha.idNotaFiscal} rep ${linha.cdRepasse} -> ${path.basename(alvo)} (${body.length}b${isPdf ? '' : ', NAO-PDF'})`
+        );
+        return alvo;
+      };
+
+      if (/\.pdf/i.test(url) || /ServletRelatorios|soul-plano-saude-reports/i.test(url)) {
+        const response = await popup.context().request.get(url);
+        if (response.ok()) {
+          const salvo = saveBody(Buffer.from(await response.body()));
+          if (salvo) {
+            await popup.close().catch(() => {});
+            await resetSelect();
+            return salvo;
+          }
+        } else {
+          logger.warn(`Linha ${linha.ordem + 1}: HTTP ${response.status()} em ${url}`);
+        }
+      }
+
+      const downloadBtn = popup
+        .locator('cr-icon-button#save, [aria-label="Baixar"], [title="Baixar"]')
+        .first();
+      if (await downloadBtn.isVisible({ timeout: 10000 }).catch(() => false)) {
+        const [download] = await Promise.all([
+          popup.waitForEvent('download', { timeout: 60000 }),
+          downloadBtn.click(),
+        ]);
+        await download.saveAs(filePath);
+        logger.info(`  linha ${linha.ordem + 1}: ${path.basename(filePath)} (via botao)`);
+        await popup.close().catch(() => {});
+        await resetSelect();
+        return filePath;
+      }
+
+      logger.warn(`Linha ${linha.ordem + 1} (${linha.idNotaFiscal}): download falhou`);
+    } catch (error) {
+      logger.warn(
+        `Linha ${linha.ordem + 1} (${linha.idNotaFiscal}): ${error instanceof Error ? error.message : error}`
+      );
+    }
+    await popup.close().catch(() => {});
+    await resetSelect();
+    return null;
+  }
+
+  /**
+   * Pesquisa o periodo e baixa o relatorio de TODAS as linhas do grid
+   * (uma linha = um repasse). Substitui o antigo processJanela, que so pegava a 1a.
+   */
   async processJanela(
     operadoraName: string,
     unidadeId: string,
     inicio: string,
     fim: string
-  ): Promise<boolean> {
+  ): Promise<LinhaBaixada[]> {
     await this.setPeriodo(inicio, fim);
     await this.pesquisar();
 
     if (!(await this.hasResultados())) {
       logger.info(`Sem resultados para ${inicio} -> ${fim}`);
-      return false;
+      return [];
     }
 
-    const saved = await this.downloadRelatorio(operadoraName, unidadeId, inicio, fim);
-    return saved !== null;
+    const linhas = await this.listarLinhas();
+    logger.info(`${linhas.length} linha(s) de repasse em ${inicio} -> ${fim}`);
+
+    const baixar = async (linha: LinhaExtrato): Promise<LinhaBaixada> => {
+      try {
+        const arquivo = await this.baixarLinha(linha, operadoraName, unidadeId);
+        return { linha, arquivo, erro: arquivo ? undefined : 'download falhou' };
+      } catch (error) {
+        return { linha, arquivo: null, erro: error instanceof Error ? error.message : String(error) };
+      }
+    };
+
+    const out: LinhaBaixada[] = [];
+    for (const linha of linhas) {
+      out.push(await baixar(linha));
+      await sleep(800);
+    }
+
+    // 1 nova tentativa para as linhas que falharam (portal as vezes nao abre a aba)
+    for (let i = 0; i < out.length; i++) {
+      if (out[i].arquivo) continue;
+      logger.warn(`Retentando linha ${out[i].linha.ordem + 1} (${out[i].linha.idNotaFiscal})...`);
+      await sleep(1500);
+      const retry = await baixar(out[i].linha);
+      if (retry.arquivo) out[i] = retry;
+    }
+
+    return out;
   }
 }

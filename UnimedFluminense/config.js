@@ -2,6 +2,13 @@
 // Demonstrativo de Pagamento + Demonstrativo de Análise da Conta Médica
 const path = require('path');
 require('dotenv').config({ path: path.join(__dirname, '.env') });
+const {
+  resolveDownloadsRoot,
+  PASTA_DEMONSTRATIVO_CONTA,
+  PASTA_DEMONSTRATIVO_PAGAMENTO,
+  resolveSubclinica,
+  joinClinica,
+} = require(path.join(__dirname, '..', 'lib', 'clinicaDownloads.js'));
 
 const USUARIO = process.env.UNIMEDFLU_USUARIO || '';
 const SENHA = process.env.UNIMEDFLU_SENHA || '';
@@ -46,7 +53,7 @@ if (COMPETENCIA_INICIAL.yyyy * 12 + COMPETENCIA_INICIAL.mm > COMPETENCIA_FINAL.y
 
 const COMPETENCIAS = gerarCompetencias(COMPETENCIA_INICIAL, COMPETENCIA_FINAL);
 
-const PASTA_BASE = process.env.PASTA_SAIDA || path.join(__dirname, 'downloads');
+const PASTA_BASE = process.env.PASTA_SAIDA || resolveDownloadsRoot(__dirname);
 const PASTA_DEBUG = path.join(__dirname, 'debug');
 const HEADLESS = process.env.ROBO_HEADLESS ? process.env.ROBO_HEADLESS !== 'false' : true;
 
@@ -63,8 +70,8 @@ const CONVENIO = 'Unimed Fluminense';
 // downloads/{Clínica}/{Convênio}/Demonstrativo de Pagamento|Análise de Conta Médica/
 // — mesmo padrão usado em todos os robôs dessa clínica.
 function pastaDemonstrativo(tipo) {
-  const nomeTipo = tipo === 'AnaliseContas' ? 'Demonstrativo de Análise de Conta Médica' : 'Demonstrativo de Pagamento';
-  return path.join(PASTA_BASE, getClinica(), CONVENIO, nomeTipo);
+  const nomeTipo = tipo === 'AnaliseContas' ? PASTA_DEMONSTRATIVO_CONTA : PASTA_DEMONSTRATIVO_PAGAMENTO;
+  return joinClinica(PASTA_BASE, getClinica(), CONVENIO, resolveSubclinica(), nomeTipo);
 }
 
 module.exports = {

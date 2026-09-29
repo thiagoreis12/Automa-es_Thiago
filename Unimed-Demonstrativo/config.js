@@ -1,11 +1,16 @@
 // Configuracao Unimed Ourinhos — UnimedNet (Credenciados)
-// Portal: www.unimedourinhos.com.br/unimednet (NAO usar SGUCARD/cmagnet para Santa Casa)
 const path = require('path');
 require('dotenv').config({ path: path.join(__dirname, '.env') });
+const {
+  pathDemonstrativoConta,
+  pathDemonstrativoPagamento,
+} = require(path.join(__dirname, '..', 'lib', 'clinicaDownloads.js'));
+const { createClinicaManager, applyClinicaFromPortal } = require(path.join(__dirname, '..', 'lib', 'clinicaPortal.js'));
 
 const USUARIO = process.env.UNIMED_USUARIO || '';
 const SENHA = process.env.UNIMED_SENHA || '';
 const URL_PORTAL = process.env.UNIMED_URL || 'https://www.unimedourinhos.com.br/unimednet';
+const NOME_CONVENIO = 'Unimed';
 
 if (!USUARIO || !SENHA) {
   throw new Error(
@@ -25,13 +30,29 @@ const TIPOS_DEMONSTRATIVO = process.env.UNIMED_TIPOS
   ? process.env.UNIMED_TIPOS.split(',').map((t) => t.trim().toLowerCase()).filter(Boolean)
   : ['pagamento', 'analise'];
 
-const PASTA_SAIDA = process.env.UNIMED_PASTA_SAIDA || path.join(__dirname, 'downloads');
 const HEADLESS = process.env.UNIMED_HEADLESS ? process.env.UNIMED_HEADLESS !== 'false' : true;
 const SESSION_FILE = process.env.UNIMED_SESSION_FILE || path.join(__dirname, 'session_unimed.json');
 
-// Overrides opcionais (parte da URL ou nome exato do submenu)
 const MENU_URL_PAGAMENTO = process.env.UNIMED_MENU_URL_PAGAMENTO || '';
 const MENU_URL_ANALISE = process.env.UNIMED_MENU_URL_ANALISE || '';
+
+const clinicaManager = createClinicaManager('Santa Casa de Ourinhos');
+const PORTAL_CLINICA_KEY = 'auto';
+function getClinica() {
+  return clinicaManager.get();
+}
+async function detectarClinica(page, portalKey = PORTAL_CLINICA_KEY) {
+  return applyClinicaFromPortal(page, clinicaManager, portalKey);
+}
+
+function pastaDemonstrativo(tipo) {
+  const clinica = getClinica();
+  const t = String(tipo).toLowerCase();
+  if (t.includes('pagamento')) return pathDemonstrativoPagamento(clinica, NOME_CONVENIO);
+  return pathDemonstrativoConta(clinica, NOME_CONVENIO);
+}
+
+const PASTA_SAIDA = process.env.UNIMED_PASTA_SAIDA || pastaDemonstrativo('analise');
 
 module.exports = {
   USUARIO,
@@ -44,4 +65,9 @@ module.exports = {
   SESSION_FILE,
   MENU_URL_PAGAMENTO,
   MENU_URL_ANALISE,
+  NOME_CONVENIO,
+  getClinica,
+  detectarClinica,
+  PORTAL_CLINICA_KEY,
+  pastaDemonstrativo,
 };

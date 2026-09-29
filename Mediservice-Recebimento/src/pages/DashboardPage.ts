@@ -1,5 +1,6 @@
 import type { Page } from 'playwright';
 import { BasePage } from './BasePage.js';
+import { config } from '@config/index';
 import { logger } from '@utils/logger';
 import { mediserviceApi } from '@services/MediserviceApi';
 
@@ -67,7 +68,8 @@ export class DashboardPage extends BasePage {
     // networkidle nunca assenta -> timeout 30s (perdia a 1a competencia da
     // varredura mes a mes). O getIframe() ja espera o iframe/form renderizar.
     await this.page.goto('https://www.mediservice.com.br/wps/portal/mediservice/mediservice/arealogada/credenciado/extratos/demonstrativo_de_analise_de_conta_medica', {
-      waitUntil: 'domcontentloaded'
+      waitUntil: 'domcontentloaded',
+      timeout: config.browser.portalNavTimeout
     });
     logger.info('Navegou para Demonstrativo de Análise de Conta Médica');
   }
@@ -80,7 +82,8 @@ export class DashboardPage extends BasePage {
     // domcontentloaded (NAO networkidle) — mesmo motivo do metodo acima; o
     // gerarDemonstrativoPagamentoXML ja espera o form Angular (mm/aaaa).
     await this.page.goto('https://www.mediservice.com.br/wps/portal/mediservice/mediservice/arealogada/credenciado/extratos/demonstrativo_pagamento_medico', {
-      waitUntil: 'domcontentloaded'
+      waitUntil: 'domcontentloaded',
+      timeout: config.browser.portalNavTimeout
     });
     logger.info('Navegou para Demonstrativo de Pagamento');
   }

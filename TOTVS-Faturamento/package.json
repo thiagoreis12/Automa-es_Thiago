@@ -3,6 +3,7 @@
   "private": true,
   "description": "Download dos XMLs de faturamento (portal TOTVS HAT) por período",
   "scripts": {
+    "prestart": "node ../scripts/limpar-logs.js --aqui",
     "start": "node baixarFaturamentoTotvs.js"
   },
   "dependencies": {

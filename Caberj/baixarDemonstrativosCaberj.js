@@ -24,9 +24,10 @@
  */
 
 const puppeteer = require('puppeteer');
+const { isForceRedownload } = require('../lib/forceRedownload.js');
 const fs = require('fs');
 const path = require('path');
-const { LOGIN, SENHA, URL_BASE, ID_CREDENCIADO, MESES, PASTA_SAIDA, PASTA_DEBUG, HEADLESS, pastaDemonstrativo } = require('./config.js');
+const { LOGIN, SENHA, URL_BASE, ID_CREDENCIADO, MESES, PASTA_SAIDA, PASTA_DEBUG, HEADLESS, pastaDemonstrativo, detectarClinica } = require('./config.js');
 
 const FALHAS = [];
 let encerrarGraciosamente = false;
@@ -106,6 +107,7 @@ async function salvarDebug(page, nome) {
 }
 
 function arquivoJaBaixado(pasta, prefixo) {
+  if (isForceRedownload()) return false;
   if (!fs.existsSync(pasta)) return false;
   return fs.readdirSync(pasta).some((f) => f.startsWith(prefixo));
 }
@@ -142,7 +144,7 @@ async function aguardarLoginConcluido(page, timeoutMs = 25000) {
 
 async function fazerLogin(page) {
   log('🔐 Fazendo login no Portal Caberj (Credenciado) ...');
-  await page.goto(`${URL_BASE}/seucanal/credenciado/`, { waitUntil: 'domcontentloaded', timeout: 60000 });
+  await page.goto(`${URL_BASE}/seucanal/credenciado/`, { waitUntil: 'domcontentloaded', timeout: 120000 });
 
   await page.waitForSelector('#IdCredenciado', { timeout: 20000 });
   await page.click('#IdCredenciado', { clickCount: 3 });

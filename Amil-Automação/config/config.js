@@ -1,8 +1,14 @@
-require('dotenv').config();
+require('dotenv').config({ override: false });
 const fs = require('fs');
 const path = require('path');
 
 const ROOT = path.join(__dirname, '..');
+const { resolveDownloadsRoot, joinClinica } = require(path.join(ROOT, '..', 'lib', 'clinicaDownloads.js'));
+const { isForceRedownload } = require(path.join(ROOT, '..', 'lib', 'forceRedownload.js'));
+
+function getDownloadsRoot() {
+  return resolveDownloadsRoot(ROOT);
+}
 
 const config = {
   auth: {
@@ -42,20 +48,21 @@ const config = {
   // Pausa entre meses (relogin) — dá tempo do portal liberar a sessão anterior.
   pauseBetweenMonthsMs: Number(process.env.PAUSE_BETWEEN_MONTHS_MS || 15000),
 
-  // byOperadora = Clínica/Convênio/Demonstrativo/Operadora | flat = sem pasta de operadora
+  get forceRedownload() {
+    return isForceRedownload();
+  },
+
+  // byOperadora = …/Demonstrativo de Conta|Pagamento/{Operadora}/ — PDF/XML de todos os meses juntos
+  // flat = arquivos direto na pasta do demonstrativo (sem subpasta de operadora)
   downloadLayout: 'byOperadora',
 
   paths: {
-    downloadsRoot: (() => {
-      const env = process.env.DOWNLOADS_DIR?.trim();
-      if (!env) return path.join(ROOT, 'downloads');
-      return path.isAbsolute(env) ? env : path.join(ROOT, env);
-    })(),
-    downloadsDir: (() => {
-      const env = process.env.DOWNLOADS_DIR?.trim();
-      if (!env) return path.join(ROOT, 'downloads');
-      return path.isAbsolute(env) ? env : path.join(ROOT, env);
-    })(),
+    get downloadsRoot() {
+      return getDownloadsRoot();
+    },
+    get downloadsDir() {
+      return getDownloadsRoot();
+    },
     stateDir: path.join(ROOT, 'state'),
     logsDir: path.join(ROOT, 'logs'),
     contaMedicaDir: path.join(ROOT, 'downloads', 'Demonstrativo de Conta'),
@@ -79,15 +86,25 @@ function configureForClinic(clinic) {
     endMonthYear: '07/2026',
   };
 
-  // downloads/{Clínica}/{Convênio}/{Demonstrativo}/[{Operadora}/]
+  // {raiz}/{Clínica}/{Convênio}/[{Unidade}/]Demonstrativo…/[{Operadora}/]
+  // unitFolder: pasta da unidade dentro do convênio (ex.: Pronto Baby/Amil/Amil PB)
+  // convenioInPath: false → omite o nível do convênio
   const clinicFolder = clinic.folderName || clinic.name;
   const convenioFolder = clinic.convenio || 'Amil';
-  const baseDownloads = config.paths.downloadsRoot;
-  const clinicRoot = path.join(baseDownloads, clinicFolder, convenioFolder);
+  const segments = [clinicFolder];
+  if (clinic.convenioInPath !== false) segments.push(convenioFolder);
+  if (clinic.unitFolder) segments.push(clinic.unitFolder);
+
+  const clinicRoot = joinClinica(
+    config.paths.downloadsRoot,
+    clinicFolder,
+    clinic.convenioInPath !== false ? convenioFolder : '',
+    clinic.unitFolder || ''
+  );
   config.paths.downloadsDir = clinicRoot;
   config.paths.contaMedicaDir = path.join(clinicRoot, 'Demonstrativo de Conta');
   config.paths.pagamentoDir = path.join(clinicRoot, 'Demonstrativo de Pagamento');
-  config.paths.stateDir = path.join(ROOT, 'state', clinicFolder, convenioFolder);
+  config.paths.stateDir = path.join(ROOT, 'state', ...segments);
 
   for (const dir of [config.paths.contaMedicaDir, config.paths.pagamentoDir, config.paths.stateDir]) {
     fs.mkdirSync(dir, { recursive: true });

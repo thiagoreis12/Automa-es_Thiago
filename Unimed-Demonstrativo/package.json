@@ -3,6 +3,7 @@
   "private": true,
   "description": "Download de XMLs de demonstrativo no portal SGU-Card / Cmagnet (Unimed Ourinhos)",
   "scripts": {
+    "prestart": "node ../scripts/limpar-logs.js --aqui",
     "start": "node baixarDemonstrativoUnimed.js",
     "contar": "node verificarDownloads.js",
     "menus": "node baixarDemonstrativoUnimed.js --listar-menus"

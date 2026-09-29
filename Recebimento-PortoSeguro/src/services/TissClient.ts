@@ -4,12 +4,24 @@ import type { Page, Locator } from 'playwright';
 import { writeFileSync, mkdirSync, existsSync } from 'fs';
 import path from 'path';
 import { fileURLToPath } from 'url';
+import { createRequire } from 'module';
 
 const __filename = fileURLToPath(import.meta.url);
 const __dirname = path.dirname(__filename);
+const require = createRequire(import.meta.url);
+const botRoot = path.resolve(__dirname, '../..');
+const clinicaDownloads = require(path.join(botRoot, '..', 'lib', 'clinicaDownloads.js'));
 
 const TISS_BASE_URL = 'https://www.saudeportomed.com.br/tiss3';
-const DOWNLOADS_DIR = path.resolve(__dirname, '../../downloads');
+const OPERADORA = 'Porto Seguro';
+const LEGACY_LAYOUT = Boolean(process.env.DOWNLOADS_DIR?.trim());
+
+function downloadsBase(): string {
+  const env = process.env.DOWNLOADS_DIR?.trim();
+  if (env) return path.isAbsolute(env) ? env : path.resolve(botRoot, env);
+  return clinicaDownloads.resolveDownloadsRoot(botRoot);
+}
+const DOWNLOADS_DIR = downloadsBase();
 
 export interface Protocolo {
   operadora: string;
@@ -47,11 +59,16 @@ export class TissClient {
     this.empresaSubfolder = nomeEmpresa || '';
   }
 
-  // Diretorio efetivo de download da empresa atual (downloads/ + subpasta)
+  private clinicaFolder(): string {
+    const fromEnv = (process.env.CLINICA_PASTA || process.env.CLINICA || '').trim();
+    return fromEnv || this.empresaSubfolder || 'Fibroendoscopia';
+  }
+
   private getEffectiveDownloadsDir(): string {
-    return this.empresaSubfolder
-      ? path.join(DOWNLOADS_DIR, this.empresaSubfolder)
-      : DOWNLOADS_DIR;
+    if (LEGACY_LAYOUT) {
+      return this.empresaSubfolder ? path.join(DOWNLOADS_DIR, this.empresaSubfolder) : DOWNLOADS_DIR;
+    }
+    return clinicaDownloads.pathDemonstrativoConta(this.clinicaFolder(), OPERADORA);
   }
 
   async extractCookiesFromBrowser(): Promise<void> {
@@ -644,9 +661,13 @@ export class TissClient {
     return this.getEffectiveDownloadsDir();
   }
 
-  // Pasta de PAGAMENTO da empresa: downloads/{nome}/Pagamento/
   private getPagamentoDir(): string {
-    const dir = path.join(this.getEffectiveDownloadsDir(), 'Pagamento');
+    const dir = LEGACY_LAYOUT
+      ? path.join(
+          this.empresaSubfolder ? path.join(DOWNLOADS_DIR, this.empresaSubfolder) : DOWNLOADS_DIR,
+          'Pagamento'
+        )
+      : clinicaDownloads.pathDemonstrativoPagamento(this.clinicaFolder(), OPERADORA);
     if (!existsSync(dir)) {
       mkdirSync(dir, { recursive: true });
     }

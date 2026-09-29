@@ -2,6 +2,7 @@
 // faturamento (XML)
 const path = require('path');
 require('dotenv').config({ path: path.join(__dirname, '.env') });
+const { resolveDownloadsRoot, pathLotesFaturamento } = require(path.join(__dirname, '..', 'lib', 'clinicaDownloads.js'));
 
 const LOGIN = process.env.TOTVS_LOGIN || '';
 const SENHA = process.env.TOTVS_SENHA || '';
@@ -46,7 +47,7 @@ const MES_FINAL = parseMes(
 );
 const MESES = gerarMeses(MES_INICIAL, MES_FINAL);
 
-const PASTA_SAIDA = process.env.TOTVS_PASTA_SAIDA || path.join(__dirname, 'downloads');
+const PASTA_SAIDA = process.env.TOTVS_PASTA_SAIDA || resolveDownloadsRoot(__dirname);
 const PASTA_DEBUG = path.join(__dirname, 'debug');
 const PASTA_TEMP_DOWNLOAD = path.join(__dirname, 'temp_download');
 const HEADLESS = process.env.TOTVS_HEADLESS ? process.env.TOTVS_HEADLESS !== 'false' : true;
@@ -64,7 +65,7 @@ const CONVENIO = 'Integral Saúde';
 // downloads/{Clínica}/{Convênio}/Lotes de Faturamento (XML)/ — mesmo padrão usado em
 // todos os robôs dessa clínica.
 function pastaDemonstrativo() {
-  return path.join(PASTA_SAIDA, getClinica(), CONVENIO, 'Lotes de Faturamento (XML)');
+  return pathLotesFaturamento(getClinica(), CONVENIO);
 }
 
 module.exports = {

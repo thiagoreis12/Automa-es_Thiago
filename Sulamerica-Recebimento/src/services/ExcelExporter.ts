@@ -6,6 +6,10 @@ import iconv from 'iconv-lite';
 import { logger } from '../utils/logger.js';
 import { config } from '../config/index.js';
 import { pastaPorTipo } from './DemonstrativoService.js';
+import { createRequire } from 'module';
+
+const require = createRequire(import.meta.url);
+const clinicaDownloads = require(path.join(process.cwd(), '..', 'lib', 'clinicaDownloads.js'));
 
 /**
  * Lista os ZIPs de uma pasta de empresa — hoje eles ficam em subpastas
@@ -154,6 +158,16 @@ export class ExcelExporter {
     this.cnpjPrestador = cnpj;
   }
 
+  /** Pastas absolutas Conta + Pagamento (layout Arquivos_Dowloads_Clínicas). */
+  public getPastasDemonstrativo(clinicaFolder: string): string[] {
+    const { clinica, subclinica: sub } = clinicaDownloads.resolveEmpresa(clinicaFolder);
+    const op = config.convenio || 'SulAmérica';
+    return [
+      clinicaDownloads.pathDemonstrativoConta(clinica, op, sub),
+      clinicaDownloads.pathDemonstrativoPagamento(clinica, op, sub),
+    ];
+  }
+
   /**
    * Processa todos os ZIPs de uma pasta e gera o Excel.
    *
@@ -164,16 +178,18 @@ export class ExcelExporter {
    *                     tem "/" (senao viraria caminho invalido no filename).
    */
   public async processarPasta(pasta: string, nomeArquivo?: string): Promise<string> {
-    const pastaCompleta = path.join(this.downloadsPath, pasta);
-
-    if (!fs.existsSync(pastaCompleta)) {
-      throw new Error(`Pasta não encontrada: ${pastaCompleta}`);
+    const legacy = Boolean(process.env.DOWNLOADS_DIR?.trim());
+    const pastasAbs = legacy ? [path.join(this.downloadsPath, pasta)] : this.getPastasDemonstrativo(pasta);
+    const existentes = pastasAbs.filter((p) => fs.existsSync(p));
+    if (existentes.length === 0) {
+      throw new Error(`Pasta(s) não encontrada(s): ${pastasAbs.join(' | ')}`);
     }
 
-    logger.info(`Processando pasta: ${pastaCompleta}`);
+    logger.info(`Processando: ${existentes.join(' | ')}`);
 
-    // Lista todos os ZIPs na pasta (Demonstrativo Pagamento/ + Demonstrativo Contas/)
-    const caminhosZip = listarZips(pastaCompleta);
+    const caminhosZip = legacy
+      ? listarZips(existentes[0])
+      : existentes.flatMap((p) => listarZips(p));
     logger.info(`Encontrados ${caminhosZip.length} arquivo(s) ZIP`);
 
     const todosOsDados: DemonstrativoData[] = [];
@@ -200,9 +216,8 @@ export class ExcelExporter {
     }
     logger.info(`Total de guias extraídas: ${totalGuias}`);
 
-    // Gera o Excel
     const nomeExcel = `${nomeArquivo || `demonstrativos_${pasta}`}.xlsx`;
-    const caminhoExcel = path.join(pastaCompleta, nomeExcel);
+    const caminhoExcel = path.join(existentes[0], nomeExcel);
 
     await this.gerarExcel(todosOsDados, caminhoExcel);
 

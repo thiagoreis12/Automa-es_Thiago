@@ -3,7 +3,7 @@ import * as fs from 'fs';
 import * as path from 'path';
 import { apiClient } from './ApiClient.js';
 import { logger } from '@utils/logger.js';
-import { config } from '@config/index.js';
+import { config, dirDemonstrativoConta } from '@config/index.js';
 import { sanitizeForFilename } from '@utils/sanitize.js';
 
 interface Protocolo {
@@ -144,7 +144,7 @@ export class DemonstrativoService {
     // quebrar o path quando a empresa tem "/" no nome, ex.: "Bco do Brasil /
     // CASSI"). A subpasta ja carimba a empresa, entao o arquivo fica
     // protocolo_data.xml.
-    const outputDir = path.join(config.paths.downloads, 'Analise', sanitizeForFilename(companyName));
+    const outputDir = dirDemonstrativoConta(companyName);
 
     // Cria pasta se nao existir
     if (!fs.existsSync(outputDir)) {

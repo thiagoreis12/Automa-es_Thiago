@@ -1,6 +1,7 @@
 node_modules/
 dist/
 downloads/
+Santa Casa de cruzeiro/
 logs/
 screenshots/
 .env

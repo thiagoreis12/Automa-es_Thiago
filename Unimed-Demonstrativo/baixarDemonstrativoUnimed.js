@@ -12,6 +12,7 @@
  */
 
 const puppeteer = require('puppeteer');
+const { isForceRedownload } = require('../lib/forceRedownload.js');
 const fs = require('fs');
 const path = require('path');
 const {
@@ -20,7 +21,8 @@ const {
   URL_PORTAL,
   MESES_ALVO,
   TIPOS_DEMONSTRATIVO,
-  PASTA_SAIDA,
+  detectarClinica,
+  pastaDemonstrativo,
   HEADLESS,
   SESSION_FILE,
   MENU_URL_PAGAMENTO,
@@ -537,6 +539,7 @@ function prefixoArquivo(mes, tipo, indice) {
 }
 
 function arquivoJaBaixado(pasta, mes, tipo, indice) {
+  if (isForceRedownload()) return false;
   if (!fs.existsSync(pasta)) return false;
   const prefixo = prefixoArquivo(mes, tipo, indice);
   return fs.readdirSync(pasta).some((f) => f.startsWith(prefixo) && f.toLowerCase().endsWith('.xml'));
@@ -679,8 +682,9 @@ async function criarBrowser() {
   // pra paginas com muitos milhares de linhas (analise detalhada + PDF).
   page.setDefaultTimeout(90000);
   await aplicarStealth(page);
-  await garantirPasta(PASTA_SAIDA);
-  await configurarDownload(page, PASTA_SAIDA);
+  const pastaInicial = pastaDemonstrativo('analise');
+  await garantirPasta(pastaInicial);
+  await configurarDownload(page, pastaInicial);
   return { browser, page };
 }
 
@@ -777,7 +781,7 @@ async function processarMesUnimedNet(page, tipo, mes, pastaDownload) {
   log(`✅ Produção detalhada salva (${arquivosGerados.length} PDF, 1 por página)`);
 }
 
-async function executarUnimedNet(page, pastaDownload) {
+async function executarUnimedNet(page) {
   await page.goto(urlHome(), { waitUntil: 'networkidle2', timeout: 60000 }).catch(() => {});
   await aceitarCookies(page);
 
@@ -789,14 +793,17 @@ async function executarUnimedNet(page, pastaDownload) {
   }
 
   for (const tipo of TIPOS_DEMONSTRATIVO) {
-    log(`📂 Processando tipo: ${tipo} (${rotaProducao(tipo)})`);
+    const pastaTipo = pastaDemonstrativo(tipo);
+    await garantirPasta(pastaTipo);
+    await configurarDownload(page, pastaTipo);
+    log(`📂 Processando tipo: ${tipo} (${rotaProducao(tipo)}) → ${pastaTipo}`);
     for (const mesTexto of MESES_ALVO) {
       if (encerrarGraciosamente) break;
       const mes = parseMesAno(mesTexto);
       log('');
       log(`========== ${tipo.toUpperCase()} — ${mes.label} ==========`);
       try {
-        await processarMesUnimedNet(page, tipo, mes, pastaDownload);
+        await processarMesUnimedNet(page, tipo, mes, pastaTipo);
       } catch (err) {
         log(`❌ Erro em ${mes.label} (${tipo}): ${err.message}`);
         FALHAS.push(`${mes.label} ${tipo} (fatal)`);
@@ -806,8 +813,6 @@ async function executarUnimedNet(page, pastaDownload) {
 }
 
 async function executarAutomacao() {
-  garantirPasta(PASTA_SAIDA);
-
   let browser;
   try {
     const sessao = await criarBrowser();
@@ -815,6 +820,7 @@ async function executarAutomacao() {
     const page = sessao.page;
 
     await garantirSessao(page);
+    await detectarClinica(page);
 
     if (LOGIN_ONLY) {
       log('Modo --login-only: sessão salva. Feche quando quiser.');
@@ -825,7 +831,7 @@ async function executarAutomacao() {
     }
 
     if (portalUnimedNet()) {
-      await executarUnimedNet(page, PASTA_SAIDA);
+      await executarUnimedNet(page);
       return;
     }
 
@@ -855,7 +861,9 @@ async function executarAutomacao() {
         FALHAS.push(`menu ${tipo}`);
         continue;
       }
-      await processarTipo(page, browser, tipo, submenu, PASTA_SAIDA);
+      const pastaTipo = pastaDemonstrativo(tipo);
+      await garantirPasta(pastaTipo);
+      await processarTipo(page, browser, tipo, submenu, pastaTipo);
     }
   } finally {
     if (browser && !LOGIN_ONLY) await browser.close().catch(() => {});
@@ -873,7 +881,7 @@ process.on('SIGTERM', () => gracefulShutdown('SIGTERM'));
 
 (async () => {
   log('🚀 Iniciando automação Unimed — UnimedNet (Credenciados)');
-  log(`📁 Pasta de saída: ${PASTA_SAIDA}`);
+  log(`📁 Base: Arquivos_Dowloads_Clínicas/{clínica}/Unimed/Demonstrativo de …`);
   log(`📅 Meses: ${MESES_ALVO.join(', ')}`);
   log(`📄 Tipos: ${TIPOS_DEMONSTRATIVO.join(', ')}`);
   log(`🖥️ Modo: ${HEADLESS ? 'headless (segundo plano)' : 'janela visível'}`);

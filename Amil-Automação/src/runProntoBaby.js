@@ -6,6 +6,25 @@ const { runWithMonthlyRelogin } = require('./core/monthlySession');
 
 const dateUtils = require('./core/dateUtils');
 
+/** Fim do período padrão Pronto Baby: mês/ano atual (julho → hoje). */
+function currentMonthYearBR() {
+  const d = new Date();
+  const mm = String(d.getMonth() + 1).padStart(2, '0');
+  const yyyy = d.getFullYear();
+  return `${mm}/${yyyy}`;
+}
+
+function applyDefaultDateRange(clinic) {
+  if (!clinic.dateRange || clinic.dateRange.mode !== 'range') return clinic;
+  const endEnv = (process.env.PRONTO_BABY_END || '').trim();
+  const end = endEnv || currentMonthYearBR();
+  const start = clinic.dateRange.startMonthYear || '07/2026';
+  return {
+    ...clinic,
+    dateRange: { mode: 'range', startMonthYear: start, endMonthYear: end },
+  };
+}
+
 const clinicsEnv = process.env.CLINICS_FILE || 'clinics.pronto-baby.local.json';
 const CLINICS_FILE = path.isAbsolute(clinicsEnv)
   ? clinicsEnv
@@ -28,7 +47,7 @@ function parseExtraArgs() {
 }
 
 async function runClinic(clinic, reportType, monthOnly) {
-  config.configureForClinic(clinic);
+  config.configureForClinic(applyDefaultDateRange(clinic));
 
   if (monthOnly) {
     config.dateRange = dateUtils.rangeForMonth(monthOnly);
@@ -49,6 +68,9 @@ async function runClinic(clinic, reportType, monthOnly) {
   logger.info(`Conta: ${config.paths.contaMedicaDir}`);
   logger.info(`Pagamento: ${config.paths.pagamentoDir}`);
   logger.info(`Periodo: ${config.dateRange.startMonthYear} a ${config.dateRange.endMonthYear}`);
+  if (config.forceRedownload) {
+    logger.info('FORCE_REDOWNLOAD ativo: lotes/pagamentos serao baixados de novo (ignora state).');
+  }
 
   await runWithMonthlyRelogin({ label: clinic.name });
 }
@@ -59,13 +81,18 @@ async function main() {
   }
 
   const allClinics = JSON.parse(fs.readFileSync(CLINICS_FILE, 'utf-8'));
+  // Aceita vários filtros separados por vírgula: "Barra,CPL,C24H,Home"
   const filter = (process.argv[2] || '').trim().toLowerCase();
+  const filters = filter.split(',').map((f) => f.trim()).filter(Boolean);
   const { reportType, monthOnly } = parseExtraArgs();
-  const clinics = filter
-    ? allClinics.filter(
-        (c) =>
-          c.name.toLowerCase().includes(filter) ||
-          c.folderName.toLowerCase().includes(filter)
+  const clinics = filters.length
+    ? allClinics.filter((c) =>
+        filters.some(
+          (f) =>
+            c.name.toLowerCase().includes(f) ||
+            (c.unitFolder || '').toLowerCase().includes(f) ||
+            c.folderName.toLowerCase().includes(f)
+        )
       )
     : allClinics;
 

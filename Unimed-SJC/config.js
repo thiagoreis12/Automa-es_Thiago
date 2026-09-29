@@ -1,6 +1,7 @@
 // Configuração Unimed SJC — Demonstrativo de Pagamento (CSV, Detalhado, Resumido)
 const path = require('path');
 require('dotenv').config({ path: path.join(__dirname, '.env') });
+const { resolveDownloadsRoot, resolveSubclinica, joinClinica } = require(path.join(__dirname, '..', 'lib', 'clinicaDownloads.js'));
 
 const USUARIO = process.env.UNIMEDSJC_USUARIO || '';
 const SENHA = process.env.UNIMEDSJC_SENHA || '';
@@ -41,7 +42,7 @@ function anosDoPeriodo() {
   return anos;
 }
 
-const PASTA_SAIDA = process.env.UNIMEDSJC_PASTA_SAIDA || path.join(__dirname, 'downloads');
+const PASTA_SAIDA = process.env.UNIMEDSJC_PASTA_SAIDA || resolveDownloadsRoot(__dirname);
 const PASTA_TEMP = path.join(__dirname, 'downloads_temp');
 const PASTA_DEBUG = path.join(__dirname, 'debug');
 const HEADLESS = process.env.UNIMEDSJC_HEADLESS ? process.env.UNIMEDSJC_HEADLESS !== 'false' : true;
@@ -58,7 +59,7 @@ const CONVENIO = 'Unimed SJC';
 
 // downloads/{Clínica}/Unimed SJC/Demonstrativo de Pagamento/
 function pastaDemonstrativo() {
-  return path.join(PASTA_SAIDA, getClinica(), CONVENIO, 'Demonstrativo de Pagamento');
+  return joinClinica(PASTA_SAIDA, getClinica(), CONVENIO, resolveSubclinica(), 'Demonstrativo de Pagamento');
 }
 
 module.exports = {

@@ -1,10 +1,10 @@
 import { browserManager } from '../browser/BrowserManager.js';
-import { config, getPeriodoFromEnv } from '../config/index.js';
+import { getPeriodoFromEnv } from '../config/index.js';
 import type { Operadora, Unidade } from '../config/companies.js';
 import { getRelatorio } from '../config/companies.js';
 import { LoginPage } from '../pages/LoginPage.js';
 import { ExtratoPagamentoPage } from '../pages/ExtratoPagamentoPage.js';
-import { fatiarPeriodo, slugPeriodo, type JanelaDatas } from '../utils/dateChunks.js';
+import { fatiarPorMes, slugPeriodo, type JanelaDatas } from '../utils/dateChunks.js';
 import { logger } from '../utils/logger.js';
 import { sleep } from '../utils/retry.js';
 
@@ -14,6 +14,8 @@ export interface JobResult {
   janela: JanelaDatas;
   ok: boolean;
   arquivo?: string;
+  /** identificacao do repasse (competencia / NF / Cd. Repasse) */
+  repasse?: string;
   erro?: string;
 }
 
@@ -31,7 +33,7 @@ export class DownloadService {
     inicio: string,
     fim: string
   ): Promise<JobResult[]> {
-    const janelas = fatiarPeriodo(inicio, fim, config.maxDiasJanela);
+    const janelas = fatiarPorMes(inicio, fim);
     const results: JobResult[] = [];
 
     if (!operadora.portalUrl) {
@@ -80,14 +82,34 @@ export class DownloadService {
       for (const janela of janelas) {
         try {
           logger.info(`Janela ${janela.inicio} -> ${janela.fim}`);
-          const ok = await extratoPage.processJanela(operadora.name, unidade.id, janela.inicio, janela.fim);
-          results.push({
-            operadora: operadora.name,
-            unidade: unidade.id,
-            janela,
-            ok,
-            erro: ok ? undefined : 'Sem arquivo / download falhou',
-          });
+          const linhas = await extratoPage.processJanela(
+            operadora.name,
+            unidade.id,
+            janela.inicio,
+            janela.fim
+          );
+
+          if (!linhas.length) {
+            results.push({
+              operadora: operadora.name,
+              unidade: unidade.id,
+              janela,
+              ok: true,
+              erro: 'Sem repasses no periodo',
+            });
+          }
+
+          for (const { linha, arquivo, erro } of linhas) {
+            results.push({
+              operadora: operadora.name,
+              unidade: unidade.id,
+              janela,
+              ok: arquivo !== null,
+              arquivo: arquivo ?? undefined,
+              repasse: `${linha.competencia} / ${linha.idNotaFiscal} / rep ${linha.cdRepasse}`,
+              erro: arquivo !== null ? undefined : erro || 'download falhou',
+            });
+          }
         } catch (error) {
           const msg = error instanceof Error ? error.message : String(error);
           logger.error(`Erro na janela ${janela.inicio}-${janela.fim}: ${msg}`);

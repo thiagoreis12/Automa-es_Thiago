@@ -1,6 +1,10 @@
 import type { Page } from 'playwright';
 import * as fs from 'fs';
 import * as path from 'path';
+import { createRequire } from 'module';
+
+const require = createRequire(import.meta.url);
+const clinicaDownloads = require(path.join(process.cwd(), '..', 'lib', 'clinicaDownloads.js'));
 import { config } from '@config/index.js';
 import type { Competencia } from '@config/dates.js';
 import { BasePage } from './BasePage.js';
@@ -101,7 +105,10 @@ export class DemonstrativoPagamentoPage extends BasePage {
     const modal = this.page.locator(this.selectors.modalAberto).last();
     await modal.waitFor({ state: 'visible', timeout: 15000 });
 
-    const downloadDir = path.join(config.paths.downloads, 'Pagamento', sanitizeForFilename(companyName));
+    const { clinica, subclinica } = clinicaDownloads.resolveEmpresa(sanitizeForFilename(companyName));
+    const downloadDir = process.env.DOWNLOADS_DIR?.trim()
+      ? path.join(config.paths.downloads, 'Pagamento', sanitizeForFilename(companyName))
+      : clinicaDownloads.pathDemonstrativoPagamento(clinica, 'Funcesp Vivest', subclinica);
     fs.mkdirSync(downloadDir, { recursive: true });
 
     const filename = `pagamento_${competencia.label.replace('/', '-')}.xml`;

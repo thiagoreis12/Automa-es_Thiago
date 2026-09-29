@@ -3,6 +3,7 @@
   "private": true,
   "description": "Download dos anexos do Movimento Recebido no Portal Prestador IAMSPE",
   "scripts": {
+    "prestart": "node ../scripts/limpar-logs.js --aqui",
     "start": "node baixarMovimentoIAMSPE.js"
   },
   "dependencies": {

@@ -1,11 +1,11 @@
 import { browserManager } from '../browser/BrowserManager.js';
-import { config, getPeriodoFromEnv, garantirPastaFaturamento } from '../config/index.js';
+import { getPeriodoFromEnv, garantirPastaFaturamento } from '../config/index.js';
 import type { Operadora, Unidade } from '../config/companies.js';
 import { getRelatorio } from '../config/companies.js';
 import { LoginPage } from '../pages/LoginPage.js';
 import { ExtratoPagamentoPage } from '../pages/ExtratoPagamentoPage.js';
 import { FaturamentoPage } from '../pages/FaturamentoPage.js';
-import { fatiarPeriodo, fatiarPorMes, slugPeriodo, type JanelaDatas } from '../utils/dateChunks.js';
+import { fatiarPorMes, slugPeriodo, type JanelaDatas } from '../utils/dateChunks.js';
 import type { TipoDownload } from '../utils/cli.js';
 import { logger } from '../utils/logger.js';
 import { sleep, sanitizeForFilename } from '../utils/retry.js';
@@ -18,6 +18,8 @@ export interface JobResult {
   ok: boolean;
   arquivo?: string;
   arquivos?: string[];
+  /** identificacao do repasse (competencia / NF / Cd. Repasse), so' p/ tipo 'extrato' */
+  repasse?: string;
   erro?: string;
 }
 
@@ -85,7 +87,9 @@ export class DownloadService {
       }
 
       if (querExtrato(tipo)) {
-        const janelas = fatiarPeriodo(inicio, fim, config.maxDiasJanela);
+        // Janela mensal: o filtro do Extrato trabalha por competencia — janelas de
+        // 90 dias que cruzam a virada do mes trazem a mesma competencia repetida.
+        const janelas = fatiarPorMes(inicio, fim);
         try {
           const extratoPage = new ExtratoPagamentoPage(page, getRelatorio(operadora));
           await extratoPage.navigateToExtrato();
@@ -93,20 +97,36 @@ export class DownloadService {
           for (const janela of janelas) {
             try {
               logger.info(`Extrato ${janela.inicio} -> ${janela.fim}`);
-              const ok = await extratoPage.processJanela(
+              const linhas = await extratoPage.processJanela(
                 operadora.name,
                 unidade.id,
                 janela.inicio,
                 janela.fim
               );
-              results.push({
-                operadora: operadora.name,
-                unidade: unidade.id,
-                tipo: 'extrato',
-                janela,
-                ok,
-                erro: ok ? undefined : 'Sem arquivo / download falhou',
-              });
+
+              if (!linhas.length) {
+                results.push({
+                  operadora: operadora.name,
+                  unidade: unidade.id,
+                  tipo: 'extrato',
+                  janela,
+                  ok: true,
+                  erro: 'Sem repasses no periodo',
+                });
+              }
+
+              for (const { linha, arquivo, erro } of linhas) {
+                results.push({
+                  operadora: operadora.name,
+                  unidade: unidade.id,
+                  tipo: 'extrato',
+                  janela,
+                  ok: arquivo !== null,
+                  arquivo: arquivo ?? undefined,
+                  repasse: `${linha.competencia} / ${linha.idNotaFiscal} / rep ${linha.cdRepasse}`,
+                  erro: arquivo !== null ? undefined : erro || 'download falhou',
+                });
+              }
             } catch (error) {
               const msg = error instanceof Error ? error.message : String(error);
               logger.error(`Erro no extrato ${janela.inicio}-${janela.fim}: ${msg}`);

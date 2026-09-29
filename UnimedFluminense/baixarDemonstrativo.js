@@ -40,9 +40,10 @@
  */
 
 const puppeteer = require('puppeteer');
+const { isForceRedownload } = require('../lib/forceRedownload.js');
 const fs = require('fs');
 const path = require('path');
-const { USUARIO, SENHA, URL_LOGIN, COMPETENCIAS, PASTA_DEBUG, HEADLESS, pastaDemonstrativo } = require('./config.js');
+const { USUARIO, SENHA, URL_LOGIN, COMPETENCIAS, PASTA_DEBUG, HEADLESS, pastaDemonstrativo, detectarClinica } = require('./config.js');
 
 const URL_DEMONSTRATIVOS = `${URL_LOGIN.replace(/\/$/, '')}/Content/TISS/Prestador/GuiaDemonstrativoRetorno.aspx`;
 
@@ -138,6 +139,7 @@ async function aguardarNovoDownload(pasta, arquivosAntes, timeoutMs = 30000) {
 }
 
 function arquivoJaBaixado(pasta, prefixo) {
+  if (isForceRedownload()) return false;
   if (!fs.existsSync(pasta)) return false;
   return fs.readdirSync(pasta).some((f) => f.startsWith(prefixo));
 }

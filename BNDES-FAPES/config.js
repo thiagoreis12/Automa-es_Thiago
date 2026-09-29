@@ -2,6 +2,7 @@
 // Demonstrativo de Contas (Lotes)
 const path = require('path');
 require('dotenv').config({ path: path.join(__dirname, '.env') });
+const { resolveDownloadsRoot, resolveSubclinica, joinClinica } = require(path.join(__dirname, '..', 'lib', 'clinicaDownloads.js'));
 
 const USUARIO = process.env.CONECTASAUDE_USUARIO || '';
 const SENHA = process.env.CONECTASAUDE_SENHA || '';
@@ -74,7 +75,7 @@ if (!Number.isFinite(JANELA_DIAS_LOTES) || JANELA_DIAS_LOTES < 1) JANELA_DIAS_LO
 
 // Pasta "crua" onde o Chrome efetivamente salva o download antes de ser movido pro
 // lugar certo — ver pastaDemonstrativo() abaixo.
-const PASTA_SAIDA = process.env.CONECTASAUDE_PASTA_SAIDA || path.join(__dirname, 'downloads');
+const PASTA_SAIDA = process.env.CONECTASAUDE_PASTA_SAIDA || resolveDownloadsRoot(__dirname);
 const PASTA_DEBUG = path.join(__dirname, 'debug');
 const PASTA_PERFIL = path.join(__dirname, 'perfil-navegador');
 const HEADLESS = process.env.CONECTASAUDE_HEADLESS ? process.env.CONECTASAUDE_HEADLESS !== 'false' : true;
@@ -92,7 +93,7 @@ async function detectarClinica(page, portalKey = PORTAL_CLINICA_KEY) {
 // usado em todos os robôs dessa clínica (Petrobras, Assefaz, Caberj).
 function pastaDemonstrativo(nomeOperadora, tipo) {
   const nomeTipo = tipo === 'Contas' ? 'Demonstrativo de Conta' : 'Demonstrativo de Pagamento';
-  return path.join(PASTA_SAIDA, getClinica(), nomeOperadora, nomeTipo);
+  return joinClinica(PASTA_SAIDA, getClinica(), nomeOperadora, resolveSubclinica(), nomeTipo);
 }
 
 module.exports = {
