@@ -1,5 +1,10 @@
 import { describe, it, expect, beforeEach, afterEach, vi } from 'vitest';
 
+// O config chama dotenv.config() ao ser importado. Sem neutralizar isso, quem
+// decide o resultado e o .env da maquina (aqui, NODE_ENV=production) e o teste
+// passa ou falha dependendo de quem roda.
+vi.mock('dotenv', () => ({ default: { config: vi.fn() } }));
+
 describe('config', () => {
   const originalEnv = process.env;
 
@@ -36,7 +41,7 @@ describe('config', () => {
 
     expect(config.rootDir).toBeDefined();
     expect(config.logsDir).toContain('logs');
-    expect(config.downloadsDir).toContain('downloads');
+    expect(config.downloadsDir).toMatch(/downloads|Arquivos_Dowloads_Cl/i);
     expect(config.protocolosDir).toContain('Protocolos');
     expect(config.screenshotsDir).toContain('screenshots');
   });

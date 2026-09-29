@@ -17,7 +17,7 @@ vi.mock('winston', () => {
     error: vi.fn()
   };
 
-  return {
+  const winstonMock = {
     createLogger: vi.fn().mockReturnValue(mockLogger),
     format: {
       combine: vi.fn(),
@@ -30,6 +30,10 @@ vi.mock('winston', () => {
       File: vi.fn()
     }
   };
+
+  // logger.ts usa `import winston from 'winston'`, entao o mock precisa do
+  // default alem dos nomeados.
+  return { ...winstonMock, default: winstonMock };
 });
 
 describe('logger', () => {

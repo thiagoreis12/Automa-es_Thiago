@@ -71,9 +71,16 @@ export class DemonstrativoXmlService {
   private readonly apiClient: ApiClient;
   private readonly outputBaseDir: string;
 
-  constructor(apiClient: ApiClient, outputBaseDir: string = join(config.downloadsDir, 'XML-Demonstrativo')) {
+  private readonly flatOutput: boolean;
+
+  constructor(
+    apiClient: ApiClient,
+    outputBaseDir: string = config.outputDirs.pagamento,
+    flatOutput: boolean = config.outputDirs.flat
+  ) {
     this.apiClient = apiClient;
     this.outputBaseDir = outputBaseDir;
+    this.flatOutput = flatOutput;
   }
 
   /**
@@ -191,7 +198,9 @@ export class DemonstrativoXmlService {
     // Subpasta por empresa: downloads/XML-Demonstrativo/{empresa}/, onde
     // {empresa} e o NOME legivel da empresa (sanitizado), isolando os XMLs de
     // cada CNPJ.
-    const destDir = join(this.outputBaseDir, sanitizeSegment(empresa));
+    const destDir = this.flatOutput
+      ? this.outputBaseDir
+      : join(this.outputBaseDir, sanitizeSegment(empresa));
     if (!existsSync(destDir)) {
       mkdirSync(destDir, { recursive: true });
     }
@@ -254,7 +263,7 @@ export class DemonstrativoXmlService {
               arquivos,
             });
           }
-          await this.sleep(800);
+          await this.sleep(parseInt(process.env.DP_REQUEST_DELAY_MS || '1500', 10));
         }
       }
     }

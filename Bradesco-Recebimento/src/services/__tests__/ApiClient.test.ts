@@ -159,35 +159,47 @@ describe('ApiClient', () => {
       expect(mockFetch).toHaveBeenCalled();
     });
 
-    it('should include cookies in request', async () => {
-      const mockResponse = {
-        status: 200,
+    it('nao repassa o header Cookie quando usa o request do contexto', async () => {
+      const postSpy = vi.fn().mockResolvedValue({
+        status: () => 200,
         text: vi.fn().mockResolvedValue(''),
-        headers: new Map()
-      };
-      mockResponse.headers.forEach = vi.fn();
-      mockFetch.mockResolvedValue(mockResponse);
+        headers: () => ({})
+      });
 
       const { ApiClient } = await import('../ApiClient.js');
       const client = new ApiClient();
-
-      const mockContext = {
-        cookies: vi.fn().mockResolvedValue([
-          { name: 'session', value: 'abc123' }
-        ])
-      };
-      await client.updateCookiesFromContext(mockContext as any);
+      await client.updateCookiesFromContext({
+        cookies: vi.fn().mockResolvedValue([{ name: 'session', value: 'abc123' }]),
+        request: { post: postSpy }
+      } as any);
 
       await client.post('/submit', { test: 'value' });
 
-      expect(mockFetch).toHaveBeenCalledWith(
-        expect.any(String),
-        expect.objectContaining({
-          headers: expect.objectContaining({
-            Cookie: 'session=abc123'
-          })
-        })
-      );
+      // O proprio contexto ja carrega os cookies; mandar o header de novo
+      // duplicaria a sessao.
+      expect(postSpy).toHaveBeenCalled();
+      expect(postSpy.mock.calls[0][1].headers.Cookie).toBeUndefined();
+    });
+
+    it('preserva campos repetidos quando usa o request do contexto', async () => {
+      const postSpy = vi.fn().mockResolvedValue({
+        status: () => 200,
+        text: vi.fn().mockResolvedValue(''),
+        headers: () => ({})
+      });
+
+      const { ApiClient } = await import('../ApiClient.js');
+      const client = new ApiClient();
+      await client.updateCookiesFromContext({
+        cookies: vi.fn().mockResolvedValue([]),
+        request: { post: postSpy }
+      } as any);
+
+      await client.post('/submit', { checkbox: ['a', 'b', 'c'] });
+
+      // O portal espera uma ocorrencia do campo por operadora; serializar num
+      // objeto deixaria so a ultima.
+      expect(postSpy.mock.calls[0][1].data).toBe('checkbox=a&checkbox=b&checkbox=c');
     });
   });
 

@@ -1,6 +1,6 @@
 import 'reflect-metadata';
 import { Page } from 'playwright';
-import { config } from './config';
+import { config, outputDirsEmpresa } from './config';
 import { getConfiguredCompanies, getCompanyById, Company, loadCompanies } from '@config/companies';
 import { getMonthlySearchRanges, getDateMode } from '@config/dates';
 import { logger, logEtapa } from '@utils/logger';
@@ -90,13 +90,19 @@ class BradescoBot {
     const faturamentoPage = new FaturamentoPage(this.page);
     await faturamentoPage.navigateToAnaliseConta();
 
+    const warmupMs = parseInt(process.env.PORTAL_WARMUP_MS || '8000', 10);
+    if (warmupMs > 0) {
+      logger.info(`Aguardando ${warmupMs}ms para o modulo Analise de Conta estabilizar...`);
+      await new Promise((resolve) => setTimeout(resolve, warmupMs));
+    }
+
     // Capturar cookies da sessao para usar nas requisicoes HTTP
     await apiClient.updateCookiesFromContext(context);
 
     const protocoloApiService = new ProtocoloApiService(apiClient);
 
     // Capturar todos os cdReferencia disponiveis no portal
-    const cdRefPortal = await protocoloApiService.capturarCdReferencias();
+    const cdRefPortal = await protocoloApiService.capturarCdReferenciasComRetry();
     if (cdRefPortal.length > 0) {
       this.currentCompany.cdReferencia = cdRefPortal;
     }
@@ -169,6 +175,7 @@ class BradescoBot {
       // empresa (sanitizado), nao o id/cnpj, para isolar os XMLs de cada CNPJ
       // quando varias empresas rodam no mesmo dia.
       const nomeEmpresa = sanitizeForFilename(company.name);
+      const dirs = outputDirsEmpresa(company.name);
 
       await this.init();
       await this.accessLogin();
@@ -203,7 +210,7 @@ class BradescoBot {
           await browserManager.screenshot(`sem-nrocontrole-${company.id}.png`);
           return false;
         }
-        const xmlService = new XmlDownloadService(apiClient, numeroControle);
+        const xmlService = new XmlDownloadService(apiClient, numeroControle, dirs.conta, dirs.flat);
         const resultados = await xmlService.baixarLista(protocolos, nomeEmpresa);
         const totalXml = resultados.reduce((acc, r) => acc + r.arquivos.length, 0);
         logger.info(`${company.name}: ${totalXml} XML de conta medica de ${protocolos.length} protocolos`);
@@ -215,7 +222,7 @@ class BradescoBot {
       if (cdReferencias.length === 0) {
         logger.warn(`${company.name} - Sem cdReferencia; XML de demonstrativo pulado`);
       } else {
-        const dpService = new DemonstrativoXmlService(apiClient);
+        const dpService = new DemonstrativoXmlService(apiClient, dirs.pagamento, dirs.flat);
         let totalDp = 0;
         for (const cdRef of cdReferencias) {
           const res = await dpService.baixarTudo(cdRef, company.cnpj, nomeEmpresa);

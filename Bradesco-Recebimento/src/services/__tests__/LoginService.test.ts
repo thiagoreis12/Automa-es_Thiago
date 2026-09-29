@@ -24,7 +24,9 @@ vi.mock('../../utils/logger.js', () => ({
 }));
 
 // Mock CaptchaSolver
-vi.mock('./CaptchaSolver.js', () => ({
+// O caminho e relativo a este arquivo de teste: './CaptchaSolver.js' apontava
+// para dentro de __tests__ e o mock nunca era aplicado.
+vi.mock('../CaptchaSolver.js', () => ({
   captchaSolver: {
     solveRecaptchaV2: vi.fn().mockResolvedValue('test-captcha-token')
   }
@@ -44,15 +46,33 @@ vi.mock('../../utils/retry.js', () => ({
 }));
 
 // Mock LoginPage
+// vi.mock e icado para o topo do arquivo, entao nao adianta redeclarar o mock
+// dentro de cada teste: existe um so. Os testes ajustam este comportamento.
+const loginPage = vi.hoisted(() => ({
+  erroAoPreencher: null as Error | null,
+  temDesafioRecaptcha: false,
+  estaLogado: (): boolean => true,
+  mensagemDeErro: null as string | null
+}));
+
 vi.mock('../../pages/LoginPage.js', () => ({
-  LoginPage: vi.fn().mockImplementation(() => ({
-    fillCredentials: vi.fn().mockResolvedValue(undefined),
-    injectRecaptchaToken: vi.fn().mockResolvedValue(undefined),
-    submitLogin: vi.fn().mockResolvedValue(undefined),
-    waitForLoad: vi.fn().mockResolvedValue(undefined),
-    hasRecaptchaChallenge: vi.fn().mockResolvedValue(false),
-    isLoggedIn: vi.fn().mockResolvedValue(true)
-  }))
+  LoginPage: class LoginPageMock {
+    async fillCredentials(): Promise<void> {
+      if (loginPage.erroAoPreencher) throw loginPage.erroAoPreencher;
+    }
+    async injectRecaptchaToken(): Promise<void> {}
+    async submitLogin(): Promise<void> {}
+    async waitForLoad(): Promise<void> {}
+    async hasRecaptchaChallenge(): Promise<boolean> {
+      return loginPage.temDesafioRecaptcha;
+    }
+    async isLoggedIn(): Promise<boolean> {
+      return loginPage.estaLogado();
+    }
+    async getErrorMessage(): Promise<string | null> {
+      return loginPage.mensagemDeErro;
+    }
+  }
 }));
 
 describe('LoginService', () => {
@@ -72,6 +92,10 @@ describe('LoginService', () => {
 
   beforeEach(() => {
     vi.clearAllMocks();
+    loginPage.erroAoPreencher = null;
+    loginPage.temDesafioRecaptcha = false;
+    loginPage.estaLogado = (): boolean => true;
+    loginPage.mensagemDeErro = null;
   });
 
   it('should export LoginService class', async () => {
@@ -129,18 +153,7 @@ describe('LoginService', () => {
     });
 
     it('should handle reCAPTCHA challenge after click', async () => {
-      vi.resetModules();
-
-      vi.mock('../../pages/LoginPage.js', () => ({
-        LoginPage: vi.fn().mockImplementation(() => ({
-          fillCredentials: vi.fn().mockResolvedValue(undefined),
-          injectRecaptchaToken: vi.fn().mockResolvedValue(undefined),
-          submitLogin: vi.fn().mockResolvedValue(undefined),
-          waitForLoad: vi.fn().mockResolvedValue(undefined),
-          hasRecaptchaChallenge: vi.fn().mockResolvedValue(true),
-          isLoggedIn: vi.fn().mockResolvedValue(true)
-        }))
-      }));
+      loginPage.temDesafioRecaptcha = true;
 
       const { LoginService } = await import('../LoginService.js');
       const service = new LoginService();
@@ -151,13 +164,7 @@ describe('LoginService', () => {
     });
 
     it('should handle login errors', async () => {
-      vi.resetModules();
-
-      vi.mock('../../pages/LoginPage.js', () => ({
-        LoginPage: vi.fn().mockImplementation(() => ({
-          fillCredentials: vi.fn().mockRejectedValue(new Error('Fill error'))
-        }))
-      }));
+      loginPage.erroAoPreencher = new Error('Fill error');
 
       const { LoginService } = await import('../LoginService.js');
       const service = new LoginService();
@@ -190,22 +197,11 @@ describe('LoginService', () => {
     });
 
     it('should retry on failure', async () => {
-      vi.resetModules();
-
       let attempts = 0;
-      vi.mock('../../pages/LoginPage.js', () => ({
-        LoginPage: vi.fn().mockImplementation(() => ({
-          fillCredentials: vi.fn().mockResolvedValue(undefined),
-          injectRecaptchaToken: vi.fn().mockResolvedValue(undefined),
-          submitLogin: vi.fn().mockResolvedValue(undefined),
-          waitForLoad: vi.fn().mockResolvedValue(undefined),
-          hasRecaptchaChallenge: vi.fn().mockResolvedValue(false),
-          isLoggedIn: vi.fn().mockImplementation(() => {
-            attempts++;
-            return attempts >= 2;
-          })
-        }))
-      }));
+      loginPage.estaLogado = (): boolean => {
+        attempts++;
+        return attempts >= 2;
+      };
 
       const { LoginService } = await import('../LoginService.js');
       const service = new LoginService(3);
@@ -216,18 +212,7 @@ describe('LoginService', () => {
     });
 
     it('should fail after max attempts', async () => {
-      vi.resetModules();
-
-      vi.mock('../../pages/LoginPage.js', () => ({
-        LoginPage: vi.fn().mockImplementation(() => ({
-          fillCredentials: vi.fn().mockResolvedValue(undefined),
-          injectRecaptchaToken: vi.fn().mockResolvedValue(undefined),
-          submitLogin: vi.fn().mockResolvedValue(undefined),
-          waitForLoad: vi.fn().mockResolvedValue(undefined),
-          hasRecaptchaChallenge: vi.fn().mockResolvedValue(false),
-          isLoggedIn: vi.fn().mockResolvedValue(false)
-        }))
-      }));
+      loginPage.estaLogado = (): boolean => false;
 
       const { LoginService } = await import('../LoginService.js');
       const service = new LoginService(2);
@@ -235,6 +220,24 @@ describe('LoginService', () => {
       const result = await service.loginWithRetry(mockPage as any, mockCompany);
 
       expect(result).toBe(false);
+    });
+
+    it('nao repete quando o portal acusa erro permanente', async () => {
+      let tentativas = 0;
+      loginPage.estaLogado = (): boolean => {
+        tentativas++;
+        return false;
+      };
+      loginPage.mensagemDeErro = 'O usuário ou senha estão incorretos';
+
+      const { LoginService } = await import('../LoginService.js');
+      const service = new LoginService(3);
+
+      const result = await service.loginWithRetry(mockPage as any, mockCompany);
+
+      // Insistir em credencial invalida bloqueia a conta no portal.
+      expect(result).toBe(false);
+      expect(tentativas).toBe(1);
     });
   });
 });

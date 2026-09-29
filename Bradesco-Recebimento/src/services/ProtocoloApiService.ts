@@ -101,6 +101,30 @@ export class ProtocoloApiService {
   }
 
   /**
+   * Repete capturarCdReferencias quando o portal demora a montar o select
+   * (comum em horario de pico ou contas com menu lento).
+   */
+  async capturarCdReferenciasComRetry(): Promise<string[]> {
+    const maxAttempts = parseInt(process.env.CDREF_RETRY_ATTEMPTS || '6', 10);
+    const delayMs = parseInt(process.env.CDREF_RETRY_DELAY_MS || '5000', 10);
+
+    for (let attempt = 1; attempt <= maxAttempts; attempt++) {
+      const refs = await this.capturarCdReferencias();
+      if (refs.length > 0) {
+        return refs;
+      }
+      if (attempt < maxAttempts) {
+        logger.info(
+          `cdReferencia ainda vazio — aguardando ${delayMs}ms antes da tentativa ${attempt + 1}/${maxAttempts}...`
+        );
+        await this.sleep(delayMs);
+      }
+    }
+
+    return [];
+  }
+
+  /**
    * Busca protocolos por periodo (com paginacao)
    */
   async buscarPorPeriodo(params: ProtocoloSearchParams): Promise<ProtocoloApiItem[]> {

@@ -1,5 +1,9 @@
 import { describe, it, expect, vi, beforeEach, afterEach } from 'vitest';
 
+// vi.mock e icado para o topo do arquivo, entao o mock do readline precisa ser
+// unico e declarado via vi.hoisted. Cada teste so troca a resposta digitada.
+const { mockQuestion } = vi.hoisted(() => ({ mockQuestion: vi.fn() }));
+
 // Mock companies
 vi.mock('../../config/companies.js', () => ({
   getAllCompanies: vi.fn().mockReturnValue([
@@ -12,7 +16,7 @@ vi.mock('../../config/companies.js', () => ({
 }));
 
 // Mock logger
-vi.mock('./logger.js', () => ({
+vi.mock('../logger.js', () => ({
   logger: {
     info: vi.fn(),
     error: vi.fn()
@@ -22,12 +26,19 @@ vi.mock('./logger.js', () => ({
 // Mock readline
 vi.mock('readline', () => ({
   default: {
-    createInterface: vi.fn().mockReturnValue({
-      question: vi.fn(),
+    createInterface: vi.fn(() => ({
+      question: mockQuestion,
       close: vi.fn()
-    })
+    }))
   }
 }));
+
+/** Simula o usuario digitando `resposta` no prompt do menu. */
+function responder(resposta: string): void {
+  mockQuestion.mockImplementation((_prompt: string, callback: (answer: string) => void) => {
+    callback(resposta);
+  });
+}
 
 describe('menu', () => {
   let originalConsoleLog: typeof console.log;
@@ -48,20 +59,7 @@ describe('menu', () => {
   });
 
   it('should display menu with companies', async () => {
-    vi.resetModules();
-
-    const mockQuestion = vi.fn((prompt, callback) => {
-      callback('0');
-    });
-
-    vi.mock('readline', () => ({
-      default: {
-        createInterface: vi.fn().mockReturnValue({
-          question: mockQuestion,
-          close: vi.fn()
-        })
-      }
-    }));
+    responder('0');
 
     const { showCompanyMenu } = await import('../menu.js');
     const result = await showCompanyMenu();
@@ -71,20 +69,7 @@ describe('menu', () => {
   });
 
   it('should return empty array when user selects 0 (exit)', async () => {
-    vi.resetModules();
-
-    const mockQuestion = vi.fn((prompt, callback) => {
-      callback('0');
-    });
-
-    vi.mock('readline', () => ({
-      default: {
-        createInterface: vi.fn().mockReturnValue({
-          question: mockQuestion,
-          close: vi.fn()
-        })
-      }
-    }));
+    responder('0');
 
     const { showCompanyMenu } = await import('../menu.js');
     const result = await showCompanyMenu();
@@ -93,20 +78,7 @@ describe('menu', () => {
   });
 
   it('should return selected company when user selects valid number', async () => {
-    vi.resetModules();
-
-    const mockQuestion = vi.fn((prompt, callback) => {
-      callback('1');
-    });
-
-    vi.mock('readline', () => ({
-      default: {
-        createInterface: vi.fn().mockReturnValue({
-          question: mockQuestion,
-          close: vi.fn()
-        })
-      }
-    }));
+    responder('1');
 
     const { showCompanyMenu } = await import('../menu.js');
     const result = await showCompanyMenu();
@@ -116,20 +88,7 @@ describe('menu', () => {
   });
 
   it('should return all configured companies when user selects "all" option', async () => {
-    vi.resetModules();
-
-    const mockQuestion = vi.fn((prompt, callback) => {
-      callback('3'); // Option for "all companies" (2 companies + 1)
-    });
-
-    vi.mock('readline', () => ({
-      default: {
-        createInterface: vi.fn().mockReturnValue({
-          question: mockQuestion,
-          close: vi.fn()
-        })
-      }
-    }));
+    responder('3'); // 2 empresas + 1 = opcao "todas"
 
     const { showCompanyMenu } = await import('../menu.js');
     const result = await showCompanyMenu();
@@ -138,20 +97,7 @@ describe('menu', () => {
   });
 
   it('should return empty array when company has no credentials', async () => {
-    vi.resetModules();
-
-    const mockQuestion = vi.fn((prompt, callback) => {
-      callback('2'); // Company without credentials
-    });
-
-    vi.mock('readline', () => ({
-      default: {
-        createInterface: vi.fn().mockReturnValue({
-          question: mockQuestion,
-          close: vi.fn()
-        })
-      }
-    }));
+    responder('2'); // Company 2 nao tem credenciais
 
     const { showCompanyMenu } = await import('../menu.js');
     const result = await showCompanyMenu();
@@ -160,20 +106,7 @@ describe('menu', () => {
   });
 
   it('should return empty array for invalid selection', async () => {
-    vi.resetModules();
-
-    const mockQuestion = vi.fn((prompt, callback) => {
-      callback('999');
-    });
-
-    vi.mock('readline', () => ({
-      default: {
-        createInterface: vi.fn().mockReturnValue({
-          question: mockQuestion,
-          close: vi.fn()
-        })
-      }
-    }));
+    responder('999');
 
     const { showCompanyMenu } = await import('../menu.js');
     const result = await showCompanyMenu();
