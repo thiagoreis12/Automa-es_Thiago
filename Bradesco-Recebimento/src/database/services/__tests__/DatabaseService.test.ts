@@ -10,14 +10,18 @@ vi.mock('../../config/index.js', () => ({
 }));
 
 // Mock BradescoRepository
+// vi.mock e icado para o topo do arquivo: existe um so mock, e os testes
+// ajustam o resultado por aqui em vez de redeclara-lo dentro do it().
+const repo = vi.hoisted(() => ({
+  resultado: { total: 10, inseridos: 10, erros: 0 }
+}));
+
 vi.mock('../../repositories/index.js', () => ({
-  BradescoRepository: vi.fn().mockImplementation(() => ({
-    inserirEmLote: vi.fn().mockResolvedValue({
-      total: 10,
-      inseridos: 10,
-      erros: 0
-    })
-  }))
+  BradescoRepository: class BradescoRepositoryMock {
+    async inserirEmLote(): Promise<typeof repo.resultado> {
+      return repo.resultado;
+    }
+  }
 }));
 
 // Mock logger
@@ -33,6 +37,7 @@ vi.mock('../../../utils/logger.js', () => ({
 describe('DatabaseService', () => {
   beforeEach(() => {
     vi.clearAllMocks();
+    repo.resultado = { total: 10, inseridos: 10, erros: 0 };
   });
 
   it('should export DatabaseService class', async () => {
@@ -131,17 +136,7 @@ describe('DatabaseService', () => {
     });
 
     it('should handle empty guias array', async () => {
-      vi.resetModules();
-
-      vi.mock('../../repositories/index.js', () => ({
-        BradescoRepository: vi.fn().mockImplementation(() => ({
-          inserirEmLote: vi.fn().mockResolvedValue({
-            total: 0,
-            inseridos: 0,
-            erros: 0
-          })
-        }))
-      }));
+      repo.resultado = { total: 0, inseridos: 0, erros: 0 };
 
       const { DatabaseService } = await import('../DatabaseService.js');
       const service = new DatabaseService();

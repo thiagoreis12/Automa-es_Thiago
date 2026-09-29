@@ -1,18 +1,28 @@
 import { describe, it, expect, vi, beforeEach, afterEach } from 'vitest';
 
 // Mock typeorm
+// Precisa ser classe: o codigo faz `new DataSource(...)` e uma arrow function
+// nao serve de construtor.
 vi.mock('typeorm', () => ({
-  DataSource: vi.fn().mockImplementation(() => ({
-    isInitialized: false,
-    initialize: vi.fn().mockResolvedValue(undefined),
-    destroy: vi.fn().mockResolvedValue(undefined),
-    getRepository: vi.fn().mockReturnValue({})
-  }))
+  DataSource: class DataSourceMock {
+    isInitialized = false;
+    async initialize(): Promise<this> {
+      this.isInitialized = true;
+      return this;
+    }
+    async destroy(): Promise<void> {
+      this.isInitialized = false;
+    }
+    getRepository(): Record<string, never> {
+      return {};
+    }
+  }
 }));
 
 // Mock entities
 vi.mock('../../entities/index.js', () => ({
-  Bradesco: class Bradesco {}
+  Bradesco: class Bradesco {},
+  Glosa: class Glosa {}
 }));
 
 describe('database/config', () => {
