@@ -83,7 +83,13 @@ async function waitForDownloadEvent(page, context, waitMs) {
 }
 
 async function saveFromBrowserDownload(download, dest) {
-  await download.saveAs(dest);
+  const tmp = `${dest}.parcial`;
+  await download.saveAs(tmp);
+  if (!looksLikeXml(fs.readFileSync(tmp))) {
+    fs.rmSync(tmp, { force: true });
+    throw new Error('Arquivo baixado pelo popup não parece ser um XML TISS válido.');
+  }
+  fs.renameSync(tmp, dest);
   logger.success(`Arquivo salvo (via popup): ${dest}`);
   return dest;
 }
@@ -108,19 +114,25 @@ async function clickAndDownloadOnce({ page, context, clickSelector, destDir, fil
     const downloadWaitMs = attempt === 1 ? RETRY_WAIT_MS : Math.max(timeoutMs - RETRY_WAIT_MS, 30000);
 
     try {
-      const responsePromise = page.waitForResponse((r) => /\/BaixarXml/i.test(r.url()), { timeout: apiTimeout });
-
       if (attempt > 1) {
         await page.waitForTimeout(WAIT_AFTER_CLICK_MS);
         logger.info(`Download não iniciou em ${RETRY_WAIT_MS / 1000}s — segundo clique em Baixar XML...`);
       }
 
+      const responsePromise = page.waitForResponse((r) => /\/BaixarXml/i.test(r.url()), { timeout: apiTimeout });
+
       await button.click();
 
       const response = await responsePromise;
+      if (!response.ok()) {
+        throw new Error(`API BaixarXml respondeu HTTP ${response.status()}.`);
+      }
       const body = await response.json().catch(() => null);
 
-      if (!body || !body.Success) {
+      if (!body) {
+        throw new Error('API BaixarXml devolveu resposta ilegível (não é JSON).');
+      }
+      if (!body.Success) {
         throw new Error(parseApiError(body));
       }
 

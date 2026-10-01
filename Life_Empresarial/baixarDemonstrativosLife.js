@@ -302,8 +302,7 @@ async function processarAnalise(page, downloads) {
 
     for (const linha of linhas) {
       if (encerrarGraciosamente) break;
-      if (vistos.has(linha.protocolo)) continue;
-      vistos.add(linha.protocolo);
+      if (linha.protocolo && vistos.has(linha.protocolo)) continue;
       const comp = (linha.competencia || mes.rotulo).replace('/', '-');
       const nome = `${comp}_prot${linha.protocolo}.xml`;
       if (arquivoJaBaixado(pasta, nome)) {
@@ -323,6 +322,7 @@ async function processarAnalise(page, downloads) {
           log(`   ✅ Arquivo salvo: ${f}`);
           CONTAGEM.Analise++;
         }
+        if (linha.protocolo) vistos.add(linha.protocolo);
       } catch (err) {
         log(`   ❌ Protocolo ${linha.protocolo}: ${err.message}`);
         FALHAS.push(`Análise / protocolo ${linha.protocolo}: ${err.message}`);
@@ -365,13 +365,13 @@ async function processarPagamento(page, downloads) {
 
     for (const lote of lotes) {
       if (encerrarGraciosamente) break;
-      if (vistos.has(lote.lote)) continue;
-      vistos.add(lote.lote);
+      if (lote.lote && vistos.has(lote.lote)) continue;
       const controle = { abortado: false };
       try {
         const trabalho = processarLotePagamento(page, frame, lote, mes, pasta, downloads, controle);
         trabalho.catch(() => {});
         await comTimeout(trabalho, 180000, 'Timeout geral no lote.');
+        if (lote.lote) vistos.add(lote.lote);
       } catch (err) {
         controle.abortado = true;
         downloads.cancelar();
@@ -449,6 +449,7 @@ async function processarLotePagamento(page, frame, lote, mes, pasta, downloads, 
 async function baixarPelaAbaPagamento(modal, lote, comp, pasta, downloads, controle) {
   if (!lote.dtPagamento || !nrSeqPrestador) {
     log(`   ⚠️ Lote ${lote.lote}: sem protocolo na aba Individual e sem data de pagamento/prestador para a aba Pagamento.`);
+    FALHAS.push(`Pagamento / lote ${lote.lote}: sem data de pagamento ou código do prestador para a aba Pagamento`);
     return;
   }
   const nome = `${comp}_lote${lote.lote}_pagamento.xml`;

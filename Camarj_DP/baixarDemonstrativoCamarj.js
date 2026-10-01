@@ -1,5 +1,6 @@
 // Camarj — baixa o XML do Demonstrativo de Pagamento Médico de cada data de pagamento
 // Portal do Credenciado TopSaúde: https://camarj.topsaude.com.br/PortalCredenciado/
+const crypto = require('crypto');
 const fs = require('fs');
 const path = require('path');
 const puppeteer = require('puppeteer');
@@ -8,6 +9,7 @@ const cfg = require('./config');
 const { isForceRedownload } = require(path.join(__dirname, '..', 'lib', 'forceRedownload.js'));
 
 const LOG_FILE = path.join(__dirname, 'log_camarj.txt');
+const PASTA_CONCLUIDOS = path.join(__dirname, '.concluidos');
 const sleep = (ms) => new Promise((r) => setTimeout(r, ms));
 
 function log(msg) {
@@ -139,13 +141,28 @@ function escaparRegex(s) {
   return s.replace(/[.*+?^${}()|[\]\\]/g, '\\$&');
 }
 
-// Casa só os arquivos deste demonstrativo: `{base}.ext` ou `{base}_N.ext` (zip com vários).
-function jaBaixado(pasta, base) {
-  const re = new RegExp(`^${escaparRegex(base)}(_\\d+)?\\.[^.]+$`);
-  return fs.readdirSync(pasta).some((f) => re.test(f));
+// Marcador de "zip com vários XML gravado por inteiro" (fica na pasta da automação, não na do operador).
+function marcadorConcluido(pasta, base) {
+  const chave = crypto.createHash('sha1').update(path.join(pasta, base)).digest('hex');
+  return path.join(PASTA_CONCLUIDOS, `${chave}.ok`);
 }
 
-// Grava tudo em .parcial e só renomeia no fim, para um download interrompido não contar como baixado.
+// `{base}.ext` é arquivo único; `{base}_N.ext` (zip com vários) só conta com o marcador de conclusão.
+function jaBaixado(pasta, base) {
+  const arquivos = fs.readdirSync(pasta);
+  const unico = new RegExp(`^${escaparRegex(base)}\\.[^.]+$`);
+  if (arquivos.some((f) => unico.test(f))) return true;
+  const parte = new RegExp(`^${escaparRegex(base)}_\\d+\\.[^.]+$`);
+  return arquivos.some((f) => parte.test(f)) && fs.existsSync(marcadorConcluido(pasta, base));
+}
+
+function pareceXml(dados) {
+  const inicio = dados.slice(0, 600).toString('utf8').replace(/^\uFEFF/, '').trim();
+  return inicio.startsWith('<') && !/<RetornoErro>|<!DOCTYPE html|<html/i.test(inicio);
+}
+
+// Valida tudo antes de gravar; grava em .parcial e só renomeia no fim, para um download
+// inválido ou interrompido não contar como baixado.
 function gravarXml(buf, pasta, base) {
   const arquivos = [];
   if (buf.slice(0, 2).toString() === 'PK') {
@@ -158,12 +175,22 @@ function gravarXml(buf, pasta, base) {
   } else {
     arquivos.push({ destino: path.join(pasta, `${base}.xml`), dados: buf });
   }
+  if (!arquivos.length) throw new Error('portal devolveu um zip vazio');
+  const invalido = arquivos.find((a) => !pareceXml(a.dados));
+  if (invalido) throw new Error(`conteúdo não é um XML válido (${path.basename(invalido.destino)})`);
+
+  const marcador = marcadorConcluido(pasta, base);
+  fs.rmSync(marcador, { force: true });
   const renomeados = [];
   try {
     for (const a of arquivos) fs.writeFileSync(`${a.destino}.parcial`, a.dados);
     for (const a of arquivos) {
       fs.renameSync(`${a.destino}.parcial`, a.destino);
       renomeados.push(a.destino);
+    }
+    if (arquivos.length > 1) {
+      fs.mkdirSync(PASTA_CONCLUIDOS, { recursive: true });
+      fs.writeFileSync(marcador, renomeados.map((d) => path.basename(d)).join('\n'));
     }
   } catch (err) {
     for (const d of renomeados) fs.rmSync(d, { force: true });

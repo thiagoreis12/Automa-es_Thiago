@@ -1,6 +1,7 @@
 node_modules/
 downloads/
 debug/
+.concluidos/
 logs/
 *.log
 log_*.txt

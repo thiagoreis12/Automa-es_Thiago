@@ -1,6 +1,10 @@
 function parseMonthYear(str) {
-  const [month, year] = str.split('/').map(Number);
-  return new Date(year, month - 1, 1);
+  const m = /^(\d{2})\/(\d{4})$/.exec(String(str ?? '').trim());
+  const month = m ? Number(m[1]) : 0;
+  if (!m || month < 1 || month > 12) {
+    throw new Error(`Competência inválida "${str}" — use MM/AAAA com mês de 01 a 12.`);
+  }
+  return new Date(Number(m[2]), month - 1, 1);
 }
 
 function formatMonthYear(date) {
@@ -12,6 +16,9 @@ function formatMonthYear(date) {
 function listMonthsInRange({ startMonthYear, endMonthYear }) {
   const end = endMonthYear ? parseMonthYear(endMonthYear) : new Date();
   const start = startMonthYear ? parseMonthYear(startMonthYear) : end;
+  if (start > end) {
+    throw new Error(`Período invertido: ${formatMonthYear(start)} é depois de ${formatMonthYear(end)}.`);
+  }
 
   const months = [];
   let cur = new Date(start.getFullYear(), start.getMonth(), 1);
