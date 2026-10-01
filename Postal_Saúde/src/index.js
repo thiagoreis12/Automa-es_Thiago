@@ -11,10 +11,12 @@ worker.on('message', () => {
 
 worker.on('error', (err) => {
   console.error('[index] Worker encontrou um erro fatal:', err);
+  process.exitCode = 1;
 });
 
 worker.on('exit', (code) => {
   console.log(`[index] Worker finalizado com código ${code}.`);
+  if (code !== 0) process.exitCode = code;
 });
 
 console.log('[index] Automação Postal Saúde iniciada em segundo plano (worker thread).');

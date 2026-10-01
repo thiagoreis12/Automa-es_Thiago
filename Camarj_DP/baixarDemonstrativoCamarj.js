@@ -135,23 +135,32 @@ function nomeBase(data, titulo) {
   return titulo ? `DP_Camarj_${d}_${titulo}` : `DP_Camarj_${d}`;
 }
 
+function escaparRegex(s) {
+  return s.replace(/[.*+?^${}()|[\]\\]/g, '\\$&');
+}
+
+// Casa só os arquivos deste demonstrativo: `{base}.ext` ou `{base}_N.ext` (zip com vários).
+function jaBaixado(pasta, base) {
+  const re = new RegExp(`^${escaparRegex(base)}(_\\d+)?\\.[^.]+$`);
+  return fs.readdirSync(pasta).some((f) => re.test(f));
+}
+
+// Grava tudo em .parcial e só renomeia no fim, para um download interrompido não contar como baixado.
 function gravarXml(buf, pasta, base) {
-  const salvos = [];
+  const arquivos = [];
   if (buf.slice(0, 2).toString() === 'PK') {
     const zip = new AdmZip(buf);
     const entradas = zip.getEntries().filter((e) => !e.isDirectory);
     entradas.forEach((e, i) => {
       const sufixo = entradas.length > 1 ? `_${i + 1}` : '';
-      const destino = path.join(pasta, `${base}${sufixo}${path.extname(e.entryName) || '.xml'}`);
-      fs.writeFileSync(destino, e.getData());
-      salvos.push(destino);
+      arquivos.push({ destino: path.join(pasta, `${base}${sufixo}${path.extname(e.entryName) || '.xml'}`), dados: e.getData() });
     });
   } else {
-    const destino = path.join(pasta, `${base}.xml`);
-    fs.writeFileSync(destino, buf);
-    salvos.push(destino);
+    arquivos.push({ destino: path.join(pasta, `${base}.xml`), dados: buf });
   }
-  return salvos;
+  for (const a of arquivos) fs.writeFileSync(`${a.destino}.parcial`, a.dados);
+  for (const a of arquivos) fs.renameSync(`${a.destino}.parcial`, a.destino);
+  return arquivos.map((a) => a.destino);
 }
 
 async function main() {
@@ -189,7 +198,7 @@ async function main() {
       for (let i = 0; i < datas.length; i++) {
         const { data, titulo } = datas[i];
         const base = nomeBase(data, titulo);
-        const jaExiste = fs.readdirSync(pasta).some((f) => f.startsWith(base));
+        const jaExiste = jaBaixado(pasta, base);
         if (jaExiste && !isForceRedownload()) {
           log(`  ${data} (${titulo}): já baixado, pulando`);
           resumo.pulados++;
@@ -227,6 +236,7 @@ async function main() {
     await browser.close();
   }
 
+  if (resumo.erros.length) process.exitCode = 1;
   log(`Resumo: ${resumo.salvos} XML salvo(s), ${resumo.pulados} pulado(s), ${resumo.erros.length} falha(s)`);
   resumo.erros.forEach((e) => log(`  falha: ${e}`));
 }

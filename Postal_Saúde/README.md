@@ -43,7 +43,7 @@ START_MONTH_YEAR=01/2026
 END_MONTH_YEAR=08/2026
 ```
 
-Isso baixa a competência de cada mês entre esses dois, para as três operadoras. Se quiser
+Isso baixa a competência de cada mês entre esses dois, para cada operadora do dropdown (hoje só a POSTAL SAÚDE). Se quiser
 baixar só um mês, deixe os dois iguais (ex: `06/2026` nos dois).
 
 `WINDOW_MODE`: `headless` (padrão, sem janela) ou `visible` (abre o Chrome, útil para
@@ -104,6 +104,6 @@ Logs de cada execução ficam em `logs/execucao-AAAA-MM-DD.log`.
   do mesmo jeito que um usuário faria — não digita direto no campo.
 - O botão "Baixar XML" dispara uma chamada assíncrona ao back-end (que por sua vez consulta a
   operadora — por isso o toast "Comunicando com a operadora..." e o timeout de download bem
-  folgado, 150s). Se der certo, o site abre uma **nova aba** que dispara o download; se der
+  folgado, 300s por padrão — `DOWNLOAD_TIMEOUT_MS`). Se der certo, o site abre uma **nova aba** que dispara o download; se der
   errado, mostra um **toast de erro** na própria página, sem baixar nada.
   `src/core/downloadUtils.js` cobre os dois casos.

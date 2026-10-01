@@ -18,6 +18,7 @@ function analiseContaFilename(protocolo) {
 // não tem como pedir a Análise de Conta sem ele).
 async function run(page, context, protocolosPorOperadora) {
   logger.info('=== Demonstrativo de Análise de Conta ===');
+  const falhas = [];
 
   for (const [operadoraShortName, operadoraText, protocoloSet] of normalizar(protocolosPorOperadora)) {
     const protocolos = [...protocoloSet];
@@ -38,15 +39,24 @@ async function run(page, context, protocolosPorOperadora) {
     for (const protocolo of protocolos) {
       const resultado = await baixarProtocolo(page, context, operadoraText, protocolo, destDir);
       if (resultado === 'nao-localizado') naoLocalizados.push(protocolo);
+      else if (resultado === 'falha') falhas.push(`Análise ${operadoraText} - protocolo ${protocolo}`);
     }
 
     for (const protocolo of naoLocalizados) {
       logger.info(`[Análise de Conta] ${operadoraText} - protocolo ${protocolo}: nova tentativa no fim da lista...`);
-      await baixarProtocolo(page, context, operadoraText, protocolo, destDir);
+      const resultado = await baixarProtocolo(page, context, operadoraText, protocolo, destDir);
+      if (resultado === 'nao-localizado' || resultado === 'falha') {
+        falhas.push(`Análise ${operadoraText} - protocolo ${protocolo}`);
+      }
     }
   }
 
-  logger.success('[Análise de Conta] Concluído para todas as operadoras.');
+  if (falhas.length) {
+    logger.warn(`[Análise de Conta] Concluído com ${falhas.length} protocolo(s) sem download.`);
+  } else {
+    logger.success('[Análise de Conta] Concluído para todas as operadoras.');
+  }
+  return falhas;
 }
 
 async function baixarProtocolo(page, context, operadoraText, protocolo, destDir) {

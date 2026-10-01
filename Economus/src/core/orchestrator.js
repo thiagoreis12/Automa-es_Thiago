@@ -8,8 +8,11 @@ async function runAutomacao() {
 
   try {
     await login.login(session.page);
-    const protocolosPorOperadora = await pagamento.run(session.page, session.context);
-    await analiseConta.run(session.page, session.context, protocolosPorOperadora);
+    const { protocolosPorOperadora, falhas } = await pagamento.run(session.page, session.context);
+    falhas.push(...(await analiseConta.run(session.page, session.context, protocolosPorOperadora)));
+    if (falhas.length) {
+      throw new Error(`${falhas.length} download(s) não concluído(s): ${falhas.join('; ')}`);
+    }
   } finally {
     await browserSession.closeSession(session);
   }

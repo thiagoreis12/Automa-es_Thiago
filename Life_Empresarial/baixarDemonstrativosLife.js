@@ -133,7 +133,7 @@ function criarGerenciadorDownloads(browserClient) {
   return {
     aguardar(timeoutMs = 60000) {
       ultimoAlerta = '';
-      return new Promise((resolve, reject) => {
+      const espera = new Promise((resolve, reject) => {
         waiting = { resolve, reject };
         const inicio = Date.now();
         const timer = setInterval(() => {
@@ -149,6 +149,15 @@ function criarGerenciadorDownloads(browserClient) {
           }
         }, 300);
       });
+      // Evita "unhandled rejection" quando o clique falha e ninguém chega a aguardar a espera.
+      espera.catch(() => {});
+      return espera;
+    },
+    cancelar() {
+      if (!waiting) return;
+      const w = waiting;
+      waiting = null;
+      w.reject(new Error('Espera de download cancelada'));
     },
   };
 }
@@ -303,7 +312,12 @@ async function processarAnalise(page, downloads) {
       }
       try {
         const espera = downloads.aguardar(90000);
-        await frame.evaluate((i) => document.querySelectorAll('img[src*="enviado.png"]')[i].closest('a').click(), linha.indice);
+        try {
+          await frame.evaluate((i) => document.querySelectorAll('img[src*="enviado.png"]')[i].closest('a').click(), linha.indice);
+        } catch (err) {
+          downloads.cancelar();
+          throw err;
+        }
         const arquivo = await espera;
         for (const f of salvarDownload(arquivo, pasta, nome)) {
           log(`   ✅ Arquivo salvo: ${f}`);
@@ -353,9 +367,14 @@ async function processarPagamento(page, downloads) {
       if (encerrarGraciosamente) break;
       if (vistos.has(lote.lote)) continue;
       vistos.add(lote.lote);
+      const controle = { abortado: false };
       try {
-        await comTimeout(processarLotePagamento(page, frame, lote, mes, pasta, downloads), 180000, 'Timeout geral no lote.');
+        const trabalho = processarLotePagamento(page, frame, lote, mes, pasta, downloads, controle);
+        trabalho.catch(() => {});
+        await comTimeout(trabalho, 180000, 'Timeout geral no lote.');
       } catch (err) {
+        controle.abortado = true;
+        downloads.cancelar();
         log(`   ❌ Lote ${lote.lote}: ${err.message}`);
         FALHAS.push(`Pagamento / lote ${lote.lote}: ${err.message}`);
         await salvarDebug(page, `erro_pagamento_lote_${lote.lote}`);
@@ -365,7 +384,11 @@ async function processarPagamento(page, downloads) {
   }
 }
 
-async function processarLotePagamento(page, frame, lote, mes, pasta, downloads) {
+function verificarAbortado(controle) {
+  if (controle?.abortado) throw new Error('Lote interrompido por timeout.');
+}
+
+async function processarLotePagamento(page, frame, lote, mes, pasta, downloads, controle) {
   await frame.evaluate((i) => document.querySelectorAll('img[src*="enviado.png"]')[i].closest('a').click(), lote.indice);
   const modal = await aguardarFrame(page, (f) => f.url().includes('DemonstrativoPagDownloadXml'), 20000);
   if (!modal) throw new Error('Modal de download não abriu.');
@@ -386,35 +409,44 @@ async function processarLotePagamento(page, frame, lote, mes, pasta, downloads) 
   const comp = m ? `${m[1]}-${m[2]}` : mes.rotulo.replace('/', '-');
 
   if (!protocolos.length) {
-    await baixarPelaAbaPagamento(modal, lote, comp, pasta, downloads);
+    verificarAbortado(controle);
+    await baixarPelaAbaPagamento(modal, lote, comp, pasta, downloads, controle);
   }
 
   for (const prot of protocolos) {
     if (encerrarGraciosamente) break;
+    verificarAbortado(controle);
     const nome = `${comp}_lote${lote.lote}_prot${prot.protocolo}.xml`;
     if (arquivoJaBaixado(pasta, nome)) {
       log(`   ⏭️ Lote ${lote.lote} / protocolo ${prot.protocolo}: já baixado.`);
       continue;
     }
     const espera = downloads.aguardar(90000);
-    await modal.evaluate((i) => {
-      const links = [...document.querySelectorAll('#tab-content1 a[onclick*="downloadProtocolo"]')];
-      const lista = links.length ? links : [...document.querySelectorAll('a[onclick*="downloadProtocolo"]')];
-      lista[i].click();
-    }, prot.indice);
+    try {
+      await modal.evaluate((i) => {
+        const links = [...document.querySelectorAll('#tab-content1 a[onclick*="downloadProtocolo"]')];
+        const lista = links.length ? links : [...document.querySelectorAll('a[onclick*="downloadProtocolo"]')];
+        lista[i].click();
+      }, prot.indice);
+    } catch (err) {
+      downloads.cancelar();
+      throw err;
+    }
     const arquivo = await espera;
+    verificarAbortado(controle);
     for (const f of salvarDownload(arquivo, pasta, nome)) {
       log(`   ✅ Arquivo salvo: ${f}`);
       CONTAGEM.Pagamento++;
     }
     await sleep(600);
   }
+  verificarAbortado(controle);
   await fecharModal(page);
 }
 
 // Aba "Pagamento" do modal: baixa o demonstrativo pela data de pagamento do lote (usada quando a aba
 // "Individual" vem "Sem registros!"). Exige o código do prestador, lido na tela de Análise.
-async function baixarPelaAbaPagamento(modal, lote, comp, pasta, downloads) {
+async function baixarPelaAbaPagamento(modal, lote, comp, pasta, downloads, controle) {
   if (!lote.dtPagamento || !nrSeqPrestador) {
     log(`   ⚠️ Lote ${lote.lote}: sem protocolo na aba Individual e sem data de pagamento/prestador para a aba Pagamento.`);
     return;
@@ -425,15 +457,21 @@ async function baixarPelaAbaPagamento(modal, lote, comp, pasta, downloads) {
     return;
   }
   const espera = downloads.aguardar(90000);
-  await modal.evaluate((seq, data) => {
-    document.getElementById('tab_2')?.click();
-    document.getElementById('NR_SEQ_PRESTADOR').value = seq;
-    document.getElementById('dtInicio').value = data;
-    document.getElementById('dataPag').checked = true;
-    document.querySelector('#tab-content2 input[type=button][value=Download]').click();
-  }, nrSeqPrestador, lote.dtPagamento);
   try {
+    try {
+      await modal.evaluate((seq, data) => {
+        document.getElementById('tab_2')?.click();
+        document.getElementById('NR_SEQ_PRESTADOR').value = seq;
+        document.getElementById('dtInicio').value = data;
+        document.getElementById('dataPag').checked = true;
+        document.querySelector('#tab-content2 input[type=button][value=Download]').click();
+      }, nrSeqPrestador, lote.dtPagamento);
+    } catch (err) {
+      downloads.cancelar();
+      throw err;
+    }
     const arquivo = await espera;
+    verificarAbortado(controle);
     for (const f of salvarDownload(arquivo, pasta, nome)) {
       log(`   ✅ Arquivo salvo: ${f}`);
       CONTAGEM.Pagamento++;
