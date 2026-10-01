@@ -1,0 +1,234 @@
+// Camarj — baixa o XML do Demonstrativo de Pagamento Médico de cada data de pagamento
+// Portal do Credenciado TopSaúde: https://camarj.topsaude.com.br/PortalCredenciado/
+const fs = require('fs');
+const path = require('path');
+const puppeteer = require('puppeteer');
+const AdmZip = require('adm-zip');
+const cfg = require('./config');
+const { isForceRedownload } = require(path.join(__dirname, '..', 'lib', 'forceRedownload.js'));
+
+const LOG_FILE = path.join(__dirname, 'log_camarj.txt');
+const sleep = (ms) => new Promise((r) => setTimeout(r, ms));
+
+function log(msg) {
+  const linha = `[${new Date().toLocaleString('pt-BR')}] ${msg}`;
+  console.log(linha);
+  fs.appendFileSync(LOG_FILE, linha + '\n');
+}
+
+async function salvarDebug(page, nome) {
+  try {
+    fs.mkdirSync(cfg.PASTA_DEBUG, { recursive: true });
+    const base = path.join(cfg.PASTA_DEBUG, `${nome}_${Date.now()}`);
+    await page.screenshot({ path: `${base}.png`, fullPage: true });
+    fs.writeFileSync(`${base}.html`, await page.content());
+  } catch { /* debug é opcional */ }
+}
+
+async function fecharComunicados(page) {
+  // Fecha só pelo "×" do bootbox; o botão "Li e aceito" registra aceite e não deve ser clicado.
+  for (let i = 0; i < 5; i++) {
+    const fechou = await page.evaluate(() => {
+      const btns = [...document.querySelectorAll('.bootbox-close-button')].filter((b) => b.offsetParent !== null);
+      btns.forEach((b) => b.click());
+      return btns.length;
+    });
+    if (!fechou) return;
+    await sleep(800);
+  }
+}
+
+async function login(page) {
+  log(`Abrindo ${cfg.URL_LOGIN}`);
+  await page.goto(cfg.URL_LOGIN, { waitUntil: 'networkidle2', timeout: 90000 });
+  await page.waitForSelector('#usuario', { visible: true, timeout: 60000 });
+  await page.type('#usuario', cfg.USUARIO, { delay: 30 });
+  await page.type('#senha', cfg.SENHA, { delay: 30 });
+  await Promise.all([
+    page.waitForNavigation({ waitUntil: 'networkidle2', timeout: 90000 }).catch(() => {}),
+    page.click('#login-submit'),
+  ]);
+  await page.waitForSelector('a[data-href*="DemonstrativoPagamentoMedico"]', { timeout: 60000 });
+  await sleep(2000);
+  await fecharComunicados(page);
+  log('Login OK');
+}
+
+async function abrirDemonstrativoPagamento(page) {
+  await fecharComunicados(page);
+  await page.evaluate(() => {
+    const a = document.querySelector('a[data-href*="DemonstrativoPagamentoMedico"]');
+    if (window.jQuery) window.jQuery(a).trigger('click');
+    else a.click();
+  });
+  await page.waitForSelector('#mesAnoRef', { timeout: 60000 });
+  await sleep(1500);
+  await fecharComunicados(page);
+}
+
+async function selecionarCompetencia(page, valor) {
+  const resp = page
+    .waitForResponse((r) => r.url().includes('Demonstrativo/ExtratoPagamento'), { timeout: 60000 })
+    .catch(() => null);
+  await page.evaluate((v) => {
+    const sel = document.querySelector('#mesAnoRef');
+    sel.value = v;
+    if (window.jQuery) window.jQuery(sel).trigger('change');
+    else sel.dispatchEvent(new Event('change', { bubbles: true }));
+  }, valor);
+  await resp;
+  await sleep(1500);
+  // Mostra todas as linhas da tabela (sem paginação) para enxergar todas as datas.
+  await page.evaluate(() => {
+    try {
+      const $ = window.jQuery;
+      if ($ && $.fn.dataTable && $.fn.dataTable.isDataTable('#tableResultado')) {
+        $('#tableResultado').DataTable().page.len(-1).draw();
+      }
+    } catch { /* tabela sem DataTables */ }
+  });
+  await sleep(500);
+  return page.evaluate(() =>
+    [...document.querySelectorAll('#tableResultado a.dt-pagamento')].map((a) => ({
+      data: a.textContent.trim(),
+      titulo: (a.closest('tr')?.querySelector('.titulo')?.textContent || '').trim(),
+    }))
+  );
+}
+
+async function abrirDetalhe(page, indice) {
+  const resp = page
+    .waitForResponse((r) => r.url().includes('Demonstrativo/demonstrativoPagamento'), { timeout: 60000 })
+    .catch(() => null);
+  await page.evaluate((i) => {
+    const a = document.querySelectorAll('#tableResultado a.dt-pagamento')[i];
+    if (window.jQuery) window.jQuery(a).trigger('click');
+    else a.click();
+  }, indice);
+  await resp;
+  await page.waitForSelector('#gerarXml', { visible: true, timeout: 60000 });
+  await sleep(800);
+}
+
+// Mesma URL que o botão #gerarXml monta no portal.
+async function baixarXml(page) {
+  return page.evaluate(async () => {
+    const url = new URL(
+      `../Demonstrativos/DownloadXML?tipo=P&ansOperadora=${operadora.num_operadora_ans}&paramPesquisa=${remessa_unica}`,
+      location.href
+    ).href;
+    const r = await fetch(url, { credentials: 'include' });
+    const bytes = new Uint8Array(await r.arrayBuffer());
+    let bin = '';
+    for (let i = 0; i < bytes.length; i += 0x8000) bin += String.fromCharCode(...bytes.subarray(i, i + 0x8000));
+    return {
+      url,
+      status: r.status,
+      disposition: r.headers.get('content-disposition') || '',
+      base64: btoa(bin),
+    };
+  });
+}
+
+function nomeBase(data, titulo) {
+  const d = data.replace(/\//g, '-');
+  return titulo ? `DP_Camarj_${d}_${titulo}` : `DP_Camarj_${d}`;
+}
+
+function gravarXml(buf, pasta, base) {
+  const salvos = [];
+  if (buf.slice(0, 2).toString() === 'PK') {
+    const zip = new AdmZip(buf);
+    const entradas = zip.getEntries().filter((e) => !e.isDirectory);
+    entradas.forEach((e, i) => {
+      const sufixo = entradas.length > 1 ? `_${i + 1}` : '';
+      const destino = path.join(pasta, `${base}${sufixo}${path.extname(e.entryName) || '.xml'}`);
+      fs.writeFileSync(destino, e.getData());
+      salvos.push(destino);
+    });
+  } else {
+    const destino = path.join(pasta, `${base}.xml`);
+    fs.writeFileSync(destino, buf);
+    salvos.push(destino);
+  }
+  return salvos;
+}
+
+async function main() {
+  const inicio = `${String(cfg.COMPETENCIA_INICIAL.mm).padStart(2, '0')}/${cfg.COMPETENCIA_INICIAL.yyyy}`;
+  const fim = `${String(cfg.COMPETENCIA_FINAL.mm).padStart(2, '0')}/${cfg.COMPETENCIA_FINAL.yyyy}`;
+  const pasta = cfg.pastaDemonstrativo();
+  log(`Camarj — Demonstrativo de Pagamento ${inicio} a ${fim}`);
+  log(`Pasta de saída: ${pasta}`);
+  fs.mkdirSync(pasta, { recursive: true });
+
+  const browser = await puppeteer.launch({
+    headless: cfg.HEADLESS,
+    executablePath: fs.existsSync(cfg.CHROME_PATH) ? cfg.CHROME_PATH : undefined,
+    defaultViewport: { width: 1366, height: 900 },
+    args: ['--no-sandbox', '--disable-dev-shm-usage'],
+  });
+  const page = await browser.newPage();
+  page.on('dialog', (d) => d.dismiss().catch(() => {}));
+
+  const resumo = { salvos: 0, pulados: 0, erros: [] };
+  try {
+    await login(page);
+    await abrirDemonstrativoPagamento(page);
+
+    const competencias = await page.evaluate(() =>
+      [...document.querySelectorAll('#mesAnoRef option')].map((o) => o.value).filter(Boolean)
+    );
+    const alvo = competencias.filter(cfg.competenciaNoPeriodo);
+    log(`Competências no portal dentro do período: ${alvo.join(', ') || 'nenhuma'}`);
+
+    for (const comp of alvo) {
+      const datas = await selecionarCompetencia(page, comp);
+      log(`${comp.slice(3)}: ${datas.length} data(s) de pagamento — ${datas.map((d) => d.data).join(', ')}`);
+
+      for (let i = 0; i < datas.length; i++) {
+        const { data, titulo } = datas[i];
+        const base = nomeBase(data, titulo);
+        const jaExiste = fs.readdirSync(pasta).some((f) => f.startsWith(base));
+        if (jaExiste && !isForceRedownload()) {
+          log(`  ${data} (${titulo}): já baixado, pulando`);
+          resumo.pulados++;
+          continue;
+        }
+        try {
+          if (i > 0) await selecionarCompetencia(page, comp);
+          await abrirDetalhe(page, i);
+          const r = await baixarXml(page);
+          const buf = Buffer.from(r.base64, 'base64');
+          const texto = buf.slice(0, 600).toString('utf8');
+          if (r.status !== 200 || /<RetornoErro>|<!DOCTYPE html/i.test(texto)) {
+            const motivo = (/SoapException:\s*([^\n<]+)/.exec(texto) || [])[1] || `HTTP ${r.status}`;
+            log(`  ${data} (${titulo}): portal não gerou o XML — ${motivo.trim()}`);
+            resumo.erros.push(`${data} (${titulo}): ${motivo.trim()}`);
+          } else {
+            for (const f of gravarXml(buf, pasta, base)) {
+              log(`  Arquivo salvo: ${f}`);
+              resumo.salvos++;
+            }
+          }
+        } catch (e) {
+          log(`  ${data} (${titulo}): erro — ${e.message}`);
+          resumo.erros.push(`${data} (${titulo}): ${e.message}`);
+          await salvarDebug(page, `erro_${data.replace(/\//g, '-')}`);
+          await abrirDemonstrativoPagamento(page).catch(() => {});
+        }
+      }
+    }
+  } catch (e) {
+    log(`ERRO: ${e.message}`);
+    await salvarDebug(page, 'erro_geral');
+    process.exitCode = 1;
+  } finally {
+    await browser.close();
+  }
+
+  log(`Resumo: ${resumo.salvos} XML salvo(s), ${resumo.pulados} pulado(s), ${resumo.erros.length} falha(s)`);
+  resumo.erros.forEach((e) => log(`  falha: ${e}`));
+}
+
+main();

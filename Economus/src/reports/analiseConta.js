@@ -34,7 +34,14 @@ async function run(page, context, protocolosPorOperadora) {
     await page.waitForTimeout(1000);
     await select2.selectOperadora(page, selectors, operadoraText);
 
+    const naoLocalizados = [];
     for (const protocolo of protocolos) {
+      const resultado = await baixarProtocolo(page, context, operadoraText, protocolo, destDir);
+      if (resultado === 'nao-localizado') naoLocalizados.push(protocolo);
+    }
+
+    for (const protocolo of naoLocalizados) {
+      logger.info(`[Análise de Conta] ${operadoraText} - protocolo ${protocolo}: nova tentativa no fim da lista...`);
       await baixarProtocolo(page, context, operadoraText, protocolo, destDir);
     }
   }
@@ -67,8 +74,10 @@ async function baixarProtocolo(page, context, operadoraText, protocolo, destDir)
       timeoutMs: config.timeouts.download,
     });
     logger.success(`[Análise de Conta] ${operadoraText} - protocolo ${protocolo}: baixado.`);
+    return 'ok';
   } catch (err) {
     logger.warn(`[Análise de Conta] ${operadoraText} - protocolo ${protocolo}: ${err.message}`);
+    return /não localizado/i.test(err.message || '') ? 'nao-localizado' : 'falha';
   }
 }
 

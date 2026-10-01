@@ -40,6 +40,9 @@ const {
 
 const FALHAS = [];
 let encerrarGraciosamente = false;
+// Pausa após cada "Baixar XML" antes de trocar competência/lote: o portal ainda está
+// conversando com a operadora e pode responder "Arquivo não localizado" se o filtro muda cedo.
+const ESPERA_APOS_BAIXAR_MS = Number(process.env.ESPERA_APOS_BAIXAR_MS || 4000);
 
 function sleep(ms) {
   return new Promise((resolve) => setTimeout(resolve, ms));
@@ -257,7 +260,7 @@ async function baixarDemonstrativosPagamento(page) {
         const destino = moverArquivoFinal(baixado.caminho, pastaOperadora, prefixo);
         log(`✅ Salvo: ${destino}`);
       }
-      await sleep(500);
+      await sleep(ESPERA_APOS_BAIXAR_MS);
     }
   }
 }
@@ -421,7 +424,7 @@ async function baixarDemonstrativosContas(page) {
           const destino = moverArquivoFinal(resultado.arquivo.caminho, pastaOperadora, prefixo);
           log(`✅ Salvo: ${destino}`);
         }
-        await sleep(500);
+        await sleep(ESPERA_APOS_BAIXAR_MS);
       }
     }
   }

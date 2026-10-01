@@ -44,6 +44,8 @@ async function processOperadora(page, context, operadora, protocoloSet) {
   const meses = dateUtils.listMonthsInRange(config.dateRange);
   const destDir = config.demonstrativoDir(operadora.shortName, DEMONSTRATIVO_LABEL);
 
+  const naoLocalizados = [];
+
   for (const mesAno of meses) {
     const destPath = path.join(destDir, pagamentoFilename(mesAno));
 
@@ -53,6 +55,14 @@ async function processOperadora(page, context, operadora, protocoloSet) {
       continue;
     }
 
+    const resultado = await baixarMes(page, context, operadora, mesAno, destDir, protocoloSet);
+    if (resultado === 'nao-localizado') naoLocalizados.push(mesAno);
+  }
+
+  // O portal às vezes responde "Arquivo não localizado" para competência que tem arquivo;
+  // escolher a competência de novo mais tarde costuma resolver.
+  for (const mesAno of naoLocalizados) {
+    logger.info(`[Pagamento] ${operadora.text} - ${mesAno}: nova tentativa no fim da lista...`);
     await baixarMes(page, context, operadora, mesAno, destDir, protocoloSet);
   }
 }
@@ -86,8 +96,10 @@ async function baixarMes(page, context, operadora, mesAno, destDir, protocoloSet
     logger.success(
       `[Pagamento] ${operadora.text} - ${mesAno}: baixado (protocolo(s): ${protocolos.join(', ') || 'nenhum'}).`
     );
+    return 'ok';
   } catch (err) {
     logger.warn(`[Pagamento] ${operadora.text} - ${mesAno}: ${err.message}`);
+    return /não localizado/i.test(err.message || '') ? 'nao-localizado' : 'falha';
   }
 }
 

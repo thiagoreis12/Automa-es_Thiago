@@ -3,6 +3,9 @@ const path = require('path');
 const logger = require('../utils/logger');
 
 const RETRY_WAIT_MS = Number(process.env.DOWNLOAD_RETRY_WAIT_MS || 5000);
+// Pausa após cada "Baixar XML" antes de trocar competência/protocolo: o portal ainda está
+// conversando com a operadora e responde "Arquivo não localizado" se o filtro muda cedo.
+const WAIT_AFTER_CLICK_MS = Number(process.env.WAIT_AFTER_CLICK_MS || 4000);
 const MAX_CLICKS = 2;
 
 function parseApiError(body) {
@@ -86,7 +89,15 @@ async function saveFromBrowserDownload(download, dest) {
 }
 
 // Clica em Baixar XML, lê /BaixarXml e baixa pelo link retornado (fallback: popup do browser).
-async function clickAndDownload({ page, context, clickSelector, destDir, filename, timeoutMs }) {
+async function clickAndDownload(opts) {
+  try {
+    return await clickAndDownloadOnce(opts);
+  } finally {
+    await opts.page.waitForTimeout(WAIT_AFTER_CLICK_MS);
+  }
+}
+
+async function clickAndDownloadOnce({ page, context, clickSelector, destDir, filename, timeoutMs }) {
   fs.mkdirSync(destDir, { recursive: true });
   const button = page.locator(clickSelector);
   const dest = path.join(destDir, filename);
@@ -100,6 +111,7 @@ async function clickAndDownload({ page, context, clickSelector, destDir, filenam
       const responsePromise = page.waitForResponse((r) => /\/BaixarXml/i.test(r.url()), { timeout: apiTimeout });
 
       if (attempt > 1) {
+        await page.waitForTimeout(WAIT_AFTER_CLICK_MS);
         logger.info(`Download não iniciou em ${RETRY_WAIT_MS / 1000}s — segundo clique em Baixar XML...`);
       }
 
@@ -144,7 +156,8 @@ async function clickAndDownload({ page, context, clickSelector, destDir, filenam
         !msg.includes('download') &&
         !msg.includes('popup') &&
         !msg.includes('URL') &&
-        !msg.includes('dois cliques')
+        !msg.includes('dois cliques') &&
+        !/não localizado/i.test(msg)
       ) {
         throw err;
       }

@@ -1,0 +1,14 @@
+{
+  "name": "camarj-dp",
+  "private": true,
+  "description": "Download dos XML do Demonstrativo de Pagamento Médico no Portal do Credenciado Camarj (TopSaúde)",
+  "scripts": {
+    "prestart": "node ../scripts/limpar-logs.js --aqui",
+    "start": "node baixarDemonstrativoCamarj.js"
+  },
+  "dependencies": {
+    "adm-zip": "^0.6.0",
+    "dotenv": "^17.4.2",
+    "puppeteer": "^24.0.0"
+  }
+}
