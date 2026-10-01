@@ -158,8 +158,18 @@ function gravarXml(buf, pasta, base) {
   } else {
     arquivos.push({ destino: path.join(pasta, `${base}.xml`), dados: buf });
   }
-  for (const a of arquivos) fs.writeFileSync(`${a.destino}.parcial`, a.dados);
-  for (const a of arquivos) fs.renameSync(`${a.destino}.parcial`, a.destino);
+  const renomeados = [];
+  try {
+    for (const a of arquivos) fs.writeFileSync(`${a.destino}.parcial`, a.dados);
+    for (const a of arquivos) {
+      fs.renameSync(`${a.destino}.parcial`, a.destino);
+      renomeados.push(a.destino);
+    }
+  } catch (err) {
+    for (const d of renomeados) fs.rmSync(d, { force: true });
+    for (const a of arquivos) fs.rmSync(`${a.destino}.parcial`, { force: true });
+    throw err;
+  }
   return arquivos.map((a) => a.destino);
 }
 
