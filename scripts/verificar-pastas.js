@@ -27,6 +27,8 @@ const JS_CONFIG = {
   'Unimed-Demonstrativo': ['pagamento', 'analise'],
   Hapvida: ['pagamento', 'conta'],
   Hapvida_GNDI: ['pagamento', 'conta'],
+  Camarj_DP: [undefined],
+  Life_Empresarial: ['Analise', 'Pagamento'],
   'TOTVS-Faturamento': [undefined],
   'Silvestre-Faturamento': [undefined],
 };
@@ -48,6 +50,7 @@ const TS_ROBOS = {
   Plano_Medico_INB: ['Plano Médico INB', ['conta', 'pagamento']],
   'Portal-Cas': ['Portal Cas', ['conta', 'pagamento']],
   Economus: ['{operadora do portal}', ['conta', 'pagamento']],
+  'Postal_Saúde': ['{operadora do portal}', ['conta', 'pagamento']],
   'Sagrada-Familia': ['Sagrada Família', ['pagamento']],
   'Orizon-Faturamento': ['{operadora do lote}', ['faturamento']],
 };

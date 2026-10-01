@@ -28,14 +28,20 @@ async function run(page, context) {
   logger.info(`Operadoras encontradas: ${operadoras.map((o) => o.text).join(', ')}`);
 
   const protocolosPorOperadora = {};
+  const falhas = [];
 
   for (const operadora of operadoras) {
     protocolosPorOperadora[operadora.text] = new Set();
-    await processOperadora(page, context, operadora, protocolosPorOperadora[operadora.text]);
+    const falhasOperadora = await processOperadora(page, context, operadora, protocolosPorOperadora[operadora.text]);
+    falhas.push(...falhasOperadora.map((mesAno) => `Pagamento ${operadora.text} - ${mesAno}`));
   }
 
-  logger.success('[Pagamento] Concluído para todas as operadoras.');
-  return protocolosPorOperadora;
+  if (falhas.length) {
+    logger.warn(`[Pagamento] Concluído com ${falhas.length} competência(s) sem download.`);
+  } else {
+    logger.success('[Pagamento] Concluído para todas as operadoras.');
+  }
+  return { protocolosPorOperadora, falhas };
 }
 
 async function processOperadora(page, context, operadora, protocoloSet) {
@@ -43,6 +49,9 @@ async function processOperadora(page, context, operadora, protocoloSet) {
 
   const meses = dateUtils.listMonthsInRange(config.dateRange);
   const destDir = config.demonstrativoDir(operadora.shortName, DEMONSTRATIVO_LABEL);
+
+  const naoLocalizados = [];
+  const falhas = [];
 
   for (const mesAno of meses) {
     const destPath = path.join(destDir, pagamentoFilename(mesAno));
@@ -53,8 +62,20 @@ async function processOperadora(page, context, operadora, protocoloSet) {
       continue;
     }
 
-    await baixarMes(page, context, operadora, mesAno, destDir, protocoloSet);
+    const resultado = await baixarMes(page, context, operadora, mesAno, destDir, protocoloSet);
+    if (resultado === 'nao-localizado') naoLocalizados.push(mesAno);
+    else if (resultado === 'falha') falhas.push(mesAno);
   }
+
+  // O portal às vezes responde "Arquivo não localizado" para competência que tem arquivo;
+  // escolher a competência de novo mais tarde costuma resolver.
+  for (const mesAno of naoLocalizados) {
+    logger.info(`[Pagamento] ${operadora.text} - ${mesAno}: nova tentativa no fim da lista...`);
+    const resultado = await baixarMes(page, context, operadora, mesAno, destDir, protocoloSet);
+    if (resultado === 'nao-localizado' || resultado === 'falha') falhas.push(mesAno);
+  }
+
+  return falhas;
 }
 
 async function baixarMes(page, context, operadora, mesAno, destDir, protocoloSet) {
@@ -86,8 +107,12 @@ async function baixarMes(page, context, operadora, mesAno, destDir, protocoloSet
     logger.success(
       `[Pagamento] ${operadora.text} - ${mesAno}: baixado (protocolo(s): ${protocolos.join(', ') || 'nenhum'}).`
     );
+    return 'ok';
   } catch (err) {
     logger.warn(`[Pagamento] ${operadora.text} - ${mesAno}: ${err.message}`);
+    const msg = err.message || '';
+    if (/nenhum demonstrativo retornado/i.test(msg)) return 'sem-demonstrativo';
+    return /não localizado/i.test(msg) ? 'nao-localizado' : 'falha';
   }
 }
 

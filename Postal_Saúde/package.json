@@ -1,0 +1,21 @@
+{
+  "name": "automacao-postal-saude",
+  "version": "1.0.0",
+  "description": "Automação para baixar Demonstrativo de Pagamento e Demonstrativo de Análise de Conta da Postal Saúde no Portal Conecta Saúde (Benner), rodando em segundo plano via Worker Threads + Playwright.",
+  "main": "src/index.js",
+  "private": true,
+  "scripts": {
+    "prestart": "node ../scripts/limpar-logs.js --aqui",
+    "start": "node src/index.js",
+    "predev": "node ../scripts/limpar-logs.js --aqui",
+    "dev": "cross-env WINDOW_MODE=visible node src/index.js",
+    "postinstall": "playwright install chromium"
+  },
+  "dependencies": {
+    "dotenv": "^16.4.5",
+    "playwright": "^1.47.0"
+  },
+  "devDependencies": {
+    "cross-env": "^7.0.3"
+  }
+}

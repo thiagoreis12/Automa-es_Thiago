@@ -239,7 +239,7 @@ export class DemonstrativoXmlService {
           for (let i = 0; i < forms.length; i++) {
             const campos = forms[i];
             const buffer = await this.baixarXml(campos, competencia.formatted);
-            const prefixo = `${sanitizeSegment(competencia.formatted)}_q${quinzena}_op${op}${forms.length > 1 ? `_${i + 1}` : ''}`;
+            const prefixo = `ref${cdReferencia}_${sanitizeSegment(competencia.formatted)}_q${quinzena}_op${op}${forms.length > 1 ? `_${i + 1}` : ''}`;
 
             if (!buffer) {
               resultados.push({

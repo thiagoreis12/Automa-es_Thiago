@@ -3,6 +3,9 @@ const path = require('path');
 const logger = require('../utils/logger');
 
 const RETRY_WAIT_MS = Number(process.env.DOWNLOAD_RETRY_WAIT_MS || 5000);
+// Pausa após cada "Baixar XML" antes de trocar competência/protocolo: o portal ainda está
+// conversando com a operadora e responde "Arquivo não localizado" se o filtro muda cedo.
+const WAIT_AFTER_CLICK_MS = Number(process.env.WAIT_AFTER_CLICK_MS || 4000);
 const MAX_CLICKS = 2;
 
 function parseApiError(body) {
@@ -80,13 +83,27 @@ async function waitForDownloadEvent(page, context, waitMs) {
 }
 
 async function saveFromBrowserDownload(download, dest) {
-  await download.saveAs(dest);
+  const tmp = `${dest}.parcial`;
+  await download.saveAs(tmp);
+  if (!looksLikeXml(fs.readFileSync(tmp))) {
+    fs.rmSync(tmp, { force: true });
+    throw new Error('Arquivo baixado pelo popup não parece ser um XML TISS válido.');
+  }
+  fs.renameSync(tmp, dest);
   logger.success(`Arquivo salvo (via popup): ${dest}`);
   return dest;
 }
 
 // Clica em Baixar XML, lê /BaixarXml e baixa pelo link retornado (fallback: popup do browser).
-async function clickAndDownload({ page, context, clickSelector, destDir, filename, timeoutMs }) {
+async function clickAndDownload(opts) {
+  try {
+    return await clickAndDownloadOnce(opts);
+  } finally {
+    await opts.page.waitForTimeout(WAIT_AFTER_CLICK_MS);
+  }
+}
+
+async function clickAndDownloadOnce({ page, context, clickSelector, destDir, filename, timeoutMs }) {
   fs.mkdirSync(destDir, { recursive: true });
   const button = page.locator(clickSelector);
   const dest = path.join(destDir, filename);
@@ -97,18 +114,25 @@ async function clickAndDownload({ page, context, clickSelector, destDir, filenam
     const downloadWaitMs = attempt === 1 ? RETRY_WAIT_MS : Math.max(timeoutMs - RETRY_WAIT_MS, 30000);
 
     try {
-      const responsePromise = page.waitForResponse((r) => /\/BaixarXml/i.test(r.url()), { timeout: apiTimeout });
-
       if (attempt > 1) {
+        await page.waitForTimeout(WAIT_AFTER_CLICK_MS);
         logger.info(`Download não iniciou em ${RETRY_WAIT_MS / 1000}s — segundo clique em Baixar XML...`);
       }
+
+      const responsePromise = page.waitForResponse((r) => /\/BaixarXml/i.test(r.url()), { timeout: apiTimeout });
 
       await button.click();
 
       const response = await responsePromise;
+      if (!response.ok()) {
+        throw new Error(`API BaixarXml respondeu HTTP ${response.status()}.`);
+      }
       const body = await response.json().catch(() => null);
 
-      if (!body || !body.Success) {
+      if (!body) {
+        throw new Error('API BaixarXml devolveu resposta ilegível (não é JSON).');
+      }
+      if (!body.Success) {
         throw new Error(parseApiError(body));
       }
 
@@ -144,7 +168,8 @@ async function clickAndDownload({ page, context, clickSelector, destDir, filenam
         !msg.includes('download') &&
         !msg.includes('popup') &&
         !msg.includes('URL') &&
-        !msg.includes('dois cliques')
+        !msg.includes('dois cliques') &&
+        !/não localizado/i.test(msg)
       ) {
         throw err;
       }
