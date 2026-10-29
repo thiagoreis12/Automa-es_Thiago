@@ -11,6 +11,5 @@ module.exports = {
   loteLink: 'a[href^="prs0300c.asp"]',
   gerarXmlIcon: 'img[title="Gerar Arquivo .XML"], img[alt="Gerar Arquivo .XML"], img[src*="executar_xml.png"]',
   voltarArrow:
-    'img[alt="Voltar"][title="Voltar"], img[src*="seta_esq2_c.png"], img[alt="Voltar"], img[title="Voltar"]',
-};
+    'img[alt="Voltar"][title="Voltar"], img[src*="seta_esq2_c.png"], img[alt="Voltar"], img[title="Voltar"]',};
 

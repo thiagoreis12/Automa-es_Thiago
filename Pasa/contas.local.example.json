@@ -1,0 +1,16 @@
+[
+  {
+    "id": "pb",
+    "clinica": "Pronto Baby",
+    "subclinica": "PB",
+    "email": "email@exemplo.com",
+    "senha": "SENHA"
+  },
+  {
+    "id": "iep",
+    "clinica": "Pronto Baby",
+    "subclinica": "IEP",
+    "email": "email@exemplo.com",
+    "senha": "SENHA"
+  }
+]

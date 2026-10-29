@@ -21,7 +21,19 @@ async function listOperadoras(page, selectors) {
   return result;
 }
 
+// Comunicados das operadoras (bc-modal-evolution) cobrem a tela e bloqueiam o clique no
+// select2. "Lembrar Novamente" só fecha agora, sem mudar preferência da conta.
+async function fecharComunicados(page) {
+  for (let i = 0; i < 5; i++) {
+    const botao = page.locator('bc-modal-evolution button', { hasText: 'Lembrar Novamente' }).first();
+    if (!(await botao.isVisible().catch(() => false))) return;
+    await botao.click().catch(() => {});
+    await page.waitForTimeout(800);
+  }
+}
+
 async function selectOperadora(page, selectors, operadoraText) {
+  await fecharComunicados(page);
   const chosenSpan = page.locator(`${selectors.operadoraSelect2Choice} .select2-chosen`);
   const current = (await chosenSpan.textContent().catch(() => '')) || '';
   if (current.trim() === operadoraText) return;

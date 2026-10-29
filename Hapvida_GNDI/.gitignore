@@ -5,5 +5,6 @@ logs/
 *.log
 log_*.txt
 .env
+.env.santa-casa-ourinhos
 .DS_Store
 Thumbs.db

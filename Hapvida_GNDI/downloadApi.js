@@ -159,4 +159,5 @@ module.exports = {
   instalarCapturaHeadersApi,
   criarCapturaHeader,
   baixarXmlViaApi,
+  baixarXmlPorProcessNumber,
 };

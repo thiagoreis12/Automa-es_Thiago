@@ -13,15 +13,24 @@ async function runReports(session) {
   const { context, page } = session;
   const sisAmilPage = await login(context, page);
 
+  // Falha na Conta Médica não pode impedir o Pagamento do mesmo mês.
+  let contaError = null;
   if (config.reports.contaMedica) {
-    await menu.openReport(sisAmilPage, contaMedicaSelectors.menuItemLink);
-    await contaMedica.run(sisAmilPage, context);
+    try {
+      await menu.openReport(sisAmilPage, contaMedicaSelectors.menuItemLink);
+      await contaMedica.run(sisAmilPage, context);
+    } catch (err) {
+      contaError = err;
+      logger.error(`[Conta Médica] Falhou, seguindo para Pagamento: ${err.message}`);
+    }
   }
 
   if (config.reports.pagamento) {
     await menu.openReport(sisAmilPage, pagamentoSelectors.menuItemLink);
     await pagamento.run(sisAmilPage);
   }
+
+  if (contaError) throw contaError;
 }
 
 async function runSingleSession(label) {

@@ -1,7 +1,7 @@
 import ExcelJS from 'exceljs';
 import * as path from 'path';
 import * as fs from 'fs';
-import { config } from '@config/index.js';
+import { config, dirDemonstrativoConta } from '@config/index.js';
 import { logger } from '@utils/logger.js';
 import { sanitizeForFilename } from '@utils/sanitize.js';
 import type { ExcelRow } from './XmlParser.js';
@@ -61,14 +61,13 @@ const EXCEL_HEADERS: Record<keyof ExcelRow, string> = {
 };
 
 export class ExcelExporter {
-  private readonly outputDir: string;
-
-  constructor() {
-    this.outputDir = path.join(config.paths.downloads, 'Arquivo');
-
-    if (!fs.existsSync(this.outputDir)) {
-      fs.mkdirSync(this.outputDir, { recursive: true });
+  // Layout legado (DOWNLOADS_DIR): downloads/Arquivo/{empresa}/. Sem ele, o Excel fica
+  // junto dos XMLs em {Clínica}/Cassi/[{Subclínica}/]Demonstrativo de Conta.
+  private dirSaida(companyName: string): string {
+    if (process.env.DOWNLOADS_DIR?.trim()) {
+      return path.join(config.paths.downloads, 'Arquivo', sanitizeForFilename(companyName));
     }
+    return dirDemonstrativoConta(companyName);
   }
 
   /**
@@ -127,12 +126,8 @@ export class ExcelExporter {
       to: { row: 1, column: headers.length },
     };
 
-    // Salva arquivo numa subpasta por empresa: downloads/Arquivo/{empresa}/
-    // — isola o Excel de cada CNPJ (nome saneado p/ nao quebrar o path quando
-    // a empresa tem "/" no nome). Antes tudo caia em downloads/Arquivo/ com o
-    // nome no filename; a subpasta agrupa por empresa.
     const nomeEmpresa = sanitizeForFilename(companyName);
-    const companyDir = path.join(this.outputDir, nomeEmpresa);
+    const companyDir = this.dirSaida(companyName);
     if (!fs.existsSync(companyDir)) {
       fs.mkdirSync(companyDir, { recursive: true });
     }

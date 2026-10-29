@@ -1,0 +1,37 @@
+{
+  "folders": [
+    {
+      "name": "Automações (robôs)",
+      "path": "."
+    },
+    {
+      "name": "web_v2",
+      "path": "C:/Users/Hp/Projects/web_v2"
+    },
+    {
+      "name": "api_v2",
+      "path": "C:/Users/Hp/Projects/api_v2"
+    },
+    {
+      "name": "Cards_Plane",
+      "path": "C:/Users/Hp/Projects/Cards_Plane"
+    },
+    {
+      "name": "aleevia_robot",
+      "path": "C:/Users/Hp/Projects/aleevia_robot"
+    },
+    {
+      "name": "aleevia-dev-kit",
+      "path": "C:/Users/Hp/Projects/aleevia-dev-kit"
+    },
+    {
+      "name": "Projects (raiz)",
+      "path": "C:/Users/Hp/Projects"
+    }
+  ],
+  "settings": {
+    "files.exclude": {
+      "**/node_modules": true
+    }
+  }
+}

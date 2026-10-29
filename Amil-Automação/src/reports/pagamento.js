@@ -25,12 +25,33 @@ async function run(sisAmilPage) {
   logger.success('[Pagamento] Concluído para todas as operadoras.');
 }
 
+// Trocar operadora/referência dispara reload do frame; em headless o reload chega depois
+// do waitForTimeout e a leitura seguinte cai em "Execution context was destroyed".
+async function selectAndSettle(sisAmilPage, frame, selector, value) {
+  await frame.locator(selector).selectOption(value);
+  await sisAmilPage.waitForTimeout(1200);
+  await frame.waitForLoadState('domcontentloaded').catch(() => {});
+  await frame.locator(selector).first().waitFor({ state: 'attached', timeout: 15000 }).catch(() => {});
+}
+
+async function readOptionsWithRetry(sisAmilPage, frame, selector, attempts = 3) {
+  for (let i = 1; i <= attempts; i += 1) {
+    try {
+      return await frameUtils.readSelectOptions(frame, selector);
+    } catch (err) {
+      if (i === attempts) throw err;
+      await sisAmilPage.waitForTimeout(1500);
+      await frame.waitForLoadState('domcontentloaded').catch(() => {});
+    }
+  }
+  return [];
+}
+
 async function processOperadoraMeses(sisAmilPage, frame, baseUrl, operadora) {
   await frameUtils.gotoWithRetry(frame, baseUrl);
-  await frame.locator(selectors.operadoraSelect).selectOption(operadora.value);
-  await sisAmilPage.waitForTimeout(1200);
+  await selectAndSettle(sisAmilPage, frame, selectors.operadoraSelect, operadora.value);
 
-  const meses = await frameUtils.readSelectOptions(frame, selectors.mesAnoRefSelect);
+  const meses = await readOptionsWithRetry(sisAmilPage, frame, selectors.mesAnoRefSelect);
 
   for (const mes of meses) {
     if (!mes.value) continue;
@@ -41,11 +62,15 @@ async function processOperadoraMeses(sisAmilPage, frame, baseUrl, operadora) {
     // Garante que operadora + mês seguem selecionados no estado atual do frame antes de ler as datas.
     const currentOperadora = await frame.locator(selectors.operadoraSelect).inputValue().catch(() => null);
     if (currentOperadora !== operadora.value) {
-      await frame.locator(selectors.operadoraSelect).selectOption(operadora.value);
-      await sisAmilPage.waitForTimeout(800);
+      await selectAndSettle(sisAmilPage, frame, selectors.operadoraSelect, operadora.value);
     }
-    await frame.locator(selectors.mesAnoRefSelect).selectOption(mes.value);
-    await sisAmilPage.waitForTimeout(1200);
+    await selectAndSettle(sisAmilPage, frame, selectors.mesAnoRefSelect, mes.value);
+    // onchange="CarregaDataReferencia()" recarrega a lista; em headless demora mais que 1,2s.
+    await frame
+      .locator(selectors.dateLinkPattern)
+      .first()
+      .waitFor({ state: 'attached', timeout: 15000 })
+      .catch(() => {});
 
     const dateLinks = await frameUtils.extractLinksFromFrame(frame, selectors.dateLinkPattern);
 
@@ -54,36 +79,97 @@ async function processOperadoraMeses(sisAmilPage, frame, baseUrl, operadora) {
       continue;
     }
 
+    logger.info(
+      `[Pagamento] ${operadora.text} - ${mes.text}: ${dateLinks.length} data(s) de pagamento.`
+    );
+
     const destDir = downloadUtils.operadoraDir(config.paths.pagamentoDir, operadora.text);
 
     for (const dateLink of dateLinks) {
-      const id = new URL(dateLink.absoluteUrl).searchParams.get('np') || dateLink.text;
-
-      if (state.isDownloaded(STATE_KEY, id)) {
-        logger.info(`[Pagamento] Pagamento ${id} já baixado anteriormente, pulando.`);
-        continue;
-      }
-
-      await downloadPagamento(sisAmilPage, frame, destDir, dateLink, id, operadora, mes);
+      await processDataPagamento(sisAmilPage, frame, destDir, dateLink, operadora, mes);
     }
 
     await frameUtils.gotoWithRetry(frame, baseUrl);
-    await frame.locator(selectors.operadoraSelect).selectOption(operadora.value);
-    await sisAmilPage.waitForTimeout(1200);
+    await selectAndSettle(sisAmilPage, frame, selectors.operadoraSelect, operadora.value);
   }
 }
 
-async function downloadPagamento(sisAmilPage, frame, destDir, dateLink, id, operadora, mes) {
-  logger.info(`[Pagamento] ${operadora.text} - ${mes.text} - ${dateLink.text}: gerando PDF...`);
-  await frameUtils.gotoWithRetry(frame, dateLink.absoluteUrl);
+async function processDataPagamento(sisAmilPage, frame, destDir, dateLink, operadora, mes) {
+  const np =
+    new URL(dateLink.absoluteUrl).searchParams.get('np') ||
+    new URL(dateLink.absoluteUrl).searchParams.get('num_pagamento_ts') ||
+    dateLink.text;
 
+  logger.info(
+    `[Pagamento] ${operadora.text} - ${mes.text} - ${dateLink.text}: abrindo (np=${np}), buscando protocolos...`
+  );
+  await frameUtils.gotoWithRetry(frame, dateLink.absoluteUrl);
+  await sisAmilPage.waitForTimeout(800);
+
+  const protocolLinks = await frameUtils.extractLinksFromFrame(frame, selectors.protocolLinkPattern);
+
+  if (protocolLinks.length === 0) {
+    logger.warn(
+      `[Pagamento] ${operadora.text} - ${mes.text} - ${dateLink.text}: nenhum protocolo encontrado, pulando.`
+    );
+    return;
+  }
+
+  logger.info(
+    `[Pagamento] ${operadora.text} - ${mes.text} - ${dateLink.text}: ${protocolLinks.length} protocolo(s).`
+  );
+
+  for (const protocolLink of protocolLinks) {
+    const protocolo =
+      new URL(protocolLink.absoluteUrl).searchParams.get('num_protocolo') || protocolLink.text;
+    // Mesma data pode ter vários arquivos; o protocolo identifica cada um.
+    const id = `${np}-${protocolo}`;
+
+    if (state.isDownloaded(STATE_KEY, id)) {
+      logger.info(`[Pagamento] Protocolo ${protocolo} já baixado anteriormente, pulando.`);
+      continue;
+    }
+
+    await downloadProtocolo(sisAmilPage, frame, destDir, protocolLink, id, protocolo, operadora, mes, dateLink);
+  }
+}
+
+async function downloadProtocolo(
+  sisAmilPage,
+  frame,
+  destDir,
+  protocolLink,
+  id,
+  protocolo,
+  operadora,
+  mes,
+  dateLink
+) {
+  logger.info(
+    `[Pagamento] ${operadora.text} - ${mes.text} - ${dateLink.text} - protocolo ${protocolo}: gerando PDF...`
+  );
+
+  // Abre o demonstrativo fora do frameset do SisAmil. page.pdf() na aba principal
+  // capturava menu/ícones e cortava o conteúdo rolável — PDF “quebrado”.
+  const printPage = await sisAmilPage.context().newPage();
   try {
-    // O ícone "Imprimir" aciona o diálogo nativo de impressão do Chrome (não controlável via
-    // Playwright); em vez de clicar nele, geramos o PDF direto do conteúdo já carregado.
-    await downloadUtils.savePageAsPdf(sisAmilPage, destDir, `pagamento-${id}.pdf`);
+    await printPage.goto(protocolLink.absoluteUrl, {
+      waitUntil: 'domcontentloaded',
+      timeout: config.timeouts.navigation,
+    });
+    await printPage.waitForTimeout(1000);
+    await printPage
+      .addStyleTag({
+        content: 'img.barimg, img[src*="printer_c.gif"] { display: none !important; }',
+      })
+      .catch(() => {});
+
+    await downloadUtils.savePageAsPdf(printPage, destDir, `pagamento-${id}.pdf`);
     state.markDownloaded(STATE_KEY, id);
   } catch (err) {
-    logger.error(`[Pagamento] Falha ao baixar pagamento ${id}: ${err.message}`);
+    logger.error(`[Pagamento] Falha ao baixar protocolo ${protocolo}: ${err.message}`);
+  } finally {
+    await printPage.close().catch(() => {});
   }
 }
 

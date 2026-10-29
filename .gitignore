@@ -28,6 +28,7 @@ __pycache__/
 .env
 .env.*
 !.env.example
+scripts/.gastro-creds-sync.json
 *.local.json
 !*.local.example.json
 companies.local.json
@@ -82,3 +83,4 @@ Pronto Baby/
 _*.log
 _*.html
 _*.mjs
+CAPESESP.zip

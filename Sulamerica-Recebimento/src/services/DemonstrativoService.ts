@@ -11,6 +11,14 @@ const clinicaDownloads = require(path.join(process.cwd(), '..', 'lib', 'clinicaD
 
 const LEGACY_LAYOUT = Boolean(process.env.DOWNLOADS_DIR?.trim());
 
+/** DP = pagamento, DC = análise. Padrão: tenta os dois (DP pode não existir em algumas datas). */
+function tiposDemonstrativo(): Array<'DP' | 'DC'> {
+  const raw = (process.env.SULAMERICA_TIPOS || 'DP,DC').trim();
+  const parts = raw.split(/[,;\s]+/).filter(Boolean).map((s) => s.toUpperCase());
+  const valid = parts.filter((t) => t === 'DP' || t === 'DC') as Array<'DP' | 'DC'>;
+  return valid.length ? valid : ['DP', 'DC'];
+}
+
 // DP (Demonstrativo de Pagamento) e DC (Demonstrativo de Conta)
 export function pastaPorTipo(tipo: 'DP' | 'DC'): string {
   return tipo === 'DP'
@@ -108,32 +116,24 @@ export class DemonstrativoService {
       logger.info(`  → Data ${dataPagamento}: ${totalSolicitacao} registro(s) encontrado(s)`);
     }
 
-    // Passo 6: Baixar XMLs (DP e DC) para cada data de pagamento
-    logger.info(`Passo 6: Baixando XMLs (DP e DC) para ${datasPagamento.length} data(s)...`);
+    const tipos = tiposDemonstrativo();
+    logger.info(
+      `Passo 6: Baixando XMLs (${tipos.join(' + ')}) para ${datasPagamento.length} data(s)...`
+    );
     result.temDemonstrativo = datasPagamento.length > 0;
 
     let xmlsDownloaded = 0;
     for (const dataPagamento of datasPagamento) {
-      // Passo 7: XML DP (Demonstrativo de Pagamento)
-      logger.info(`  → Baixando XML DP para ${dataPagamento}...`);
-      const xmlDP = await this.baixarXML('DP', dataPagamento);
-      if (xmlDP && typeof xmlDP === 'string' && xmlDP.length > 0) {
-        result.xmls.push({ tipo: 'DP', dataPagamento, conteudo: xmlDP });
-        xmlsDownloaded++;
-        logger.info(`    ✓ XML DP ${dataPagamento} baixado (${xmlDP.length} bytes)`);
-      } else {
-        logger.warn(`    ✗ XML DP ${dataPagamento} não encontrado`);
-      }
-
-      // Passo 8: XML DC (Demonstrativo de Crédito)
-      logger.info(`  → Baixando XML DC para ${dataPagamento}...`);
-      const xmlDC = await this.baixarXML('DC', dataPagamento);
-      if (xmlDC && typeof xmlDC === 'string' && xmlDC.length > 0) {
-        result.xmls.push({ tipo: 'DC', dataPagamento, conteudo: xmlDC });
-        xmlsDownloaded++;
-        logger.info(`    ✓ XML DC ${dataPagamento} baixado (${xmlDC.length} bytes)`);
-      } else {
-        logger.warn(`    ✗ XML DC ${dataPagamento} não encontrado`);
+      for (const tipo of tipos) {
+        logger.info(`  → Baixando XML ${tipo} para ${dataPagamento}...`);
+        const xml = await this.baixarXML(tipo, dataPagamento);
+        if (xml && typeof xml === 'string' && xml.length > 0) {
+          result.xmls.push({ tipo, dataPagamento, conteudo: xml });
+          xmlsDownloaded++;
+          logger.info(`    ✓ XML ${tipo} ${dataPagamento} baixado (${xml.length} bytes)`);
+        } else {
+          logger.warn(`    ✗ XML ${tipo} ${dataPagamento} não encontrado`);
+        }
       }
     }
 

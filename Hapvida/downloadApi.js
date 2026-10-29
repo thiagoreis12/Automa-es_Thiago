@@ -18,7 +18,6 @@ function buildDownloadUrl(processNumber) {
   return `${API_BASE}/v1/reports/download?fileName=DemonstrativoPagamento-${processNumber}-0.xml&reportType=2`;
 }
 
-/** Escuta requisicoes ao api.hapvida.com.br e guarda headers (Authorization, etc.). */
 function instalarCapturaHeadersApi(page) {
   const headersRef = { value: null };
 
@@ -160,4 +159,5 @@ module.exports = {
   instalarCapturaHeadersApi,
   criarCapturaHeader,
   baixarXmlViaApi,
+  baixarXmlPorProcessNumber,
 };

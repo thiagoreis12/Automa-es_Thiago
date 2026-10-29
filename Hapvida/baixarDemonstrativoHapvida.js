@@ -1,15 +1,17 @@
 /**
- * Automação Hapvida / GNDI — Produção | Demonstrativo (Gerar XML)
+ * Automação Hapvida — Produção | Demonstrativo (Gerar XML)
  *
- * Portal: https://portalprestador.gndi.com.br/
+ * Portal: https://portalprestador.hapvidalabs.net/ (override via HAPVIDA_URL)
  *
  * Fluxo (espelha o snippet manual do console):
  *  1. Login (CNPJ + senha)
  *  2. Menu hamburguer -> "Produção | Demonstrativo"
  *  3. Fecha overlay clicando no breadcrumb "Produção Médica"
- *  4. Para cada mês: seleciona competência, busca, percorre cada linha da tabela
- *  5. Em cada linha: Demonstrativo -> Gerar XML -> notificações -> Download
- *  6. Volta e refaz a busca (o "Voltar" reseta o filtro de data)
+ *  4. Primeiro: baixa todos os demonstrativos visíveis na tela (ícones M216, sem filtrar mês)
+ *  5. Depois, para cada mês do período: busca e percorre cada linha da tabela
+ *  5. Em cada linha: abre Demonstrativo -> na página interna clica ícone (path M216,64H56)
+ *     -> Gerar XML -> notificações -> Download
+ *  6. Volta via a[href="/medical-production"] e refaz a busca
  *
  * Script independente — não altera as automações Amil/Klini/etc.
  */
@@ -27,7 +29,14 @@ const {
   detectarClinica,
   pastaDemonstrativo,
 } = require('./config.js');
-const { criarCapturaHeader, baixarXmlViaApi, instalarCapturaHeadersApi } = require('./downloadApi.js');
+const {
+  criarCapturaHeader,
+  baixarXmlViaApi,
+  baixarXmlPorProcessNumber,
+  instalarCapturaHeadersApi,
+} = require('./downloadApi.js');
+
+const PATH_ICONE_DEMONSTRATIVO = 'M216,64H56';
 
 const MESES_INGLES = {
   '01': 'January',
@@ -124,6 +133,29 @@ async function aguardarNovoDownload(pasta, arquivosAntes, timeoutMs = 90000) {
   return null;
 }
 
+// O clique em "(Download)" também dispara o download do navegador para a mesma pasta;
+// quando o blob já foi salvo, a cópia idêntica do navegador (DemonstrativoPagamento-*.xml) sobra.
+async function removerCopiaDoNavegador(pasta, arquivosAntes, nomeSalvo, texto, timeoutMs = 10000) {
+  const normalizar = (s) => s.replace(/^\uFEFF/, '').trim();
+  const esperado = normalizar(texto);
+  const inicio = Date.now();
+  while (Date.now() - inicio < timeoutMs) {
+    await sleep(1000);
+    for (const nome of listarArquivosNaPasta(pasta)) {
+      if (arquivosAntes.has(nome) || nome === nomeSalvo) continue;
+      const caminho = path.join(pasta, nome);
+      try {
+        if (normalizar(fs.readFileSync(caminho, 'utf8')) === esperado) {
+          fs.unlinkSync(caminho);
+          return;
+        }
+      } catch (_) {
+        // ainda sendo escrito
+      }
+    }
+  }
+}
+
 async function aplicarStealth(page) {
   await page.setUserAgent(
     'Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/131.0.0.0 Safari/537.36'
@@ -201,6 +233,141 @@ async function clicarBotaoPorTexto(page, texto) {
   );
 }
 
+async function clicarLinkVoltarMedicalProduction(page) {
+  return evaluateHelper(page, () => {
+    const link =
+      document.querySelector('a[href="/medical-production"]') ||
+      document.querySelector('a[href*="medical-production"]');
+    if (link) {
+      link.click();
+      return true;
+    }
+    const candidatos = [...document.querySelectorAll('a, button')];
+    const alvo = candidatos.find((el) => {
+      const t = (el.textContent || '').replace(/\s+/g, ' ').trim();
+      return t === 'Voltar' || t.endsWith(' Voltar') || t.startsWith('Voltar ');
+    });
+    if (!alvo) return false;
+    alvo.click();
+    return true;
+  });
+}
+
+async function aguardarSairDaTelaBusca(page, timeoutMs = 15000) {
+  const inicio = Date.now();
+  while (Date.now() - inicio < timeoutMs) {
+    if (!(await estaNaTelaBusca(page))) return true;
+    await sleep(400);
+  }
+  return !(await estaNaTelaBusca(page));
+}
+
+/** Coluna Demonstrativo na tabela (última coluna de ação) — abre a página de demonstrativos do processo. */
+async function clicarEntradaDemonstrativoNaLinha(page, rowIndex) {
+  const clicou = await evaluateHelper(page, (idx, pathDemo) => {
+    const rows = [...document.querySelectorAll('table tbody tr')].filter(
+      (r) => r.querySelectorAll('td').length >= 5
+    );
+    const row = rows[idx];
+    if (!row) return false;
+    const tds = [...row.querySelectorAll('td')];
+    const demoCell = tds[tds.length - 1];
+    for (const p of demoCell.querySelectorAll('path')) {
+      const d = p.getAttribute('d') || '';
+      if (d.startsWith(pathDemo)) {
+        const el =
+          p.closest('button') ||
+          p.closest('a') ||
+          p.closest('[role="button"]') ||
+          p.closest('svg')?.parentElement;
+        if (el) {
+          el.click();
+          return true;
+        }
+      }
+    }
+    const clicavel = demoCell?.querySelector('button, a, [role="button"]');
+    if (clicavel) {
+      clicavel.click();
+      return true;
+    }
+    const procLink = tds[0]?.querySelector('a, button, [role="button"]');
+    if (procLink) {
+      procLink.click();
+      return true;
+    }
+    return false;
+  }, rowIndex, PATH_ICONE_DEMONSTRATIVO);
+  if (!clicou) {
+    log(`⚠️ Entrada Demonstrativo / processo na linha ${rowIndex + 1} não encontrada.`);
+    return false;
+  }
+  await sleep(2000);
+  return true;
+}
+
+/** Abre detalhe só pelo ícone da coluna Demonstrativo (XML liberado). */
+async function abrirDetalheProcessoDaLinha(page, processo, indiceDemonstrativoNaTabela) {
+  if (processo && !processo.temDemonstrativo) {
+    log(
+      `ℹ️ Processo ${processo.processNumber}: coluna Demonstrativo vazia (ex.: Em Análise) — sem XML no portal.`
+    );
+    return false;
+  }
+  const idx = processo?.temDemonstrativo ? processo.indiceDemonstrativo : indiceDemonstrativoNaTabela;
+  return clicarDemonstrativoDaLinha(page, idx);
+}
+
+async function aguardarIconeDemonstrativoInterno(page, timeoutMs = 20000) {
+  const inicio = Date.now();
+  while (Date.now() - inicio < timeoutMs) {
+    const qtd = await contarLinhasDemonstrativo(page);
+    if (qtd > 0 && !(await estaNaTelaBusca(page))) return true;
+    await sleep(500);
+  }
+  return false;
+}
+
+/**
+ * Página de demonstrativos do processo:
+ * - listagem intermediária: ícone M216,64H56 → depois Gerar XML
+ * - detalhe /statement-payment/{uuid}: Gerar XML direto (sem segundo ícone)
+ */
+async function fluxoUiDemonstrativoInterno(page, pastaDownload) {
+  if (await estaNaTelaBusca(page)) {
+    log('⚠️ Ainda na tela de busca — a página de demonstrativos do processo não abriu.');
+    return null;
+  }
+
+  const temIconeLista = await aguardarIconeDemonstrativoInterno(page, 6000);
+  if (temIconeLista) {
+    log('📄 Lista de demonstrativos — clicando ícone (M216,64H56) ...');
+    const clicouIcone = await clicarPorPathData(page, PATH_ICONE_DEMONSTRATIVO, 0);
+    if (!clicouIcone) {
+      log('⚠️ Falha ao clicar ícone M216 na lista de demonstrativos.');
+      return null;
+    }
+    await sleep(2000);
+  } else {
+    const url = page.url();
+    if (/\/statement-payment\//i.test(url)) {
+      log('📄 Detalhe do demonstrativo — Gerar XML na página do processo.');
+    } else {
+      log('ℹ️ Sem lista M216; tentando Gerar XML na página atual.');
+    }
+  }
+
+  await page.evaluate(() => window.scrollTo(0, 0)).catch(() => {});
+  await sleep(500);
+  await page.evaluate(() => window.scrollTo(0, document.body.scrollHeight)).catch(() => {});
+  await sleep(500);
+
+  const gerou = await clicarGerarXML(page);
+  if (!gerou) return null;
+
+  return abrirNotificacoesEBaixar(page, pastaDownload);
+}
+
 async function fecharModaisIniciais(page) {
   try {
     const confirmar = await page.$('button[type="submit"]');
@@ -218,7 +385,7 @@ async function fecharModaisIniciais(page) {
 }
 
 async function fazerLogin(page) {
-  log('🔐 Fazendo login no portal Hapvida/GNDI ...');
+  log('🔐 Fazendo login no portal Hapvida ...');
   await page.goto(URL_PORTAL, { waitUntil: 'networkidle2', timeout: 60000 });
   await page.waitForSelector('#cnpj', { timeout: 20000 });
   await page.click('#cnpj', { clickCount: 3 });
@@ -244,9 +411,14 @@ async function abrirProducaoDemonstrativo(page) {
   await sleep(1000);
 
   const clicouLink = await evaluateHelper(page, () => {
-    const link = [...document.querySelectorAll('a')].find(
-      (a) => a.getAttribute('href') === '/medical-production' || a.textContent.includes('Produção | Demonstrativo')
-    );
+    const link =
+      document.querySelector('a[href="/medical-production"]') ||
+      [...document.querySelectorAll('a[href="/medical-production"]')].find((a) =>
+        (a.textContent || '').includes('Produção | Demonstrativo')
+      ) ||
+      [...document.querySelectorAll('a')].find((a) =>
+        a.getAttribute('href') === '/medical-production' || (a.textContent || '').includes('Produção | Demonstrativo')
+      );
     if (!link) return false;
     link.click();
     return true;
@@ -290,7 +462,7 @@ async function recuperarTelaBusca(page) {
   log('🔄 Recuperando tela de busca ...');
 
   for (let t = 0; t < 2; t++) {
-    await clicarBotaoPorTexto(page, 'Voltar');
+    await clicarLinkVoltarMedicalProduction(page);
     await sleep(2000);
     if (await esperarTelaDeBusca(page, 5, 800)) return true;
   }
@@ -403,14 +575,166 @@ async function refazerBusca(page, mes) {
   return clicarBuscar(page);
 }
 
+async function avaliarCarteiraNaTabela(page, modo, indiceClique = 0) {
+  return evaluateHelper(
+    page,
+    (pathDemo, mode, idxClick) => {
+      const heads = [...document.querySelectorAll('table thead th, table thead td')];
+      let colIdx = heads.findIndex((h) => /demonstrativo/i.test((h.textContent || '').trim()));
+      if (colIdx < 0 && heads.length > 0) colIdx = heads.length - 1;
+
+      const clicavelDePath = (p) => {
+        const d = p.getAttribute('d') || '';
+        if (!d.startsWith(pathDemo)) return null;
+        return (
+          p.closest('button') ||
+          p.closest('a') ||
+          p.closest('[role="button"]') ||
+          p.closest('svg')?.parentElement
+        );
+      };
+
+      const carteiraNaCelula = (cell) => {
+        if (!cell) return null;
+        for (const p of cell.querySelectorAll('path')) {
+          const el = clicavelDePath(p);
+          if (el) return el;
+        }
+        return null;
+      };
+
+      const carteiraNaLinha = (row) => {
+        const tds = row.querySelectorAll('td');
+        if (!tds.length) return null;
+        const demoCell = colIdx >= 0 && colIdx < tds.length ? tds[colIdx] : tds[tds.length - 1];
+        let el = carteiraNaCelula(demoCell);
+        if (el) return el;
+        if (tds.length >= 2) {
+          el = carteiraNaCelula(tds[tds.length - 2]);
+          if (el) return el;
+        }
+        return null;
+      };
+
+      const rows = [...document.querySelectorAll('table tbody tr')].filter(
+        (r) => r.querySelectorAll('td').length >= 3
+      );
+      const clicaveis = rows.map((row) => carteiraNaLinha(row)).filter(Boolean);
+
+      if (mode === 'count') return clicaveis.length;
+
+      if (mode === 'click') {
+        if (!clicaveis[idxClick]) return false;
+        clicaveis[idxClick].click();
+        return true;
+      }
+
+      let indiceDemonstrativo = 0;
+      return rows
+        .map((row, rowIndex) => {
+          const texto = (row.innerText || '').replace(/\s+/g, ' ');
+          const procMatch = texto.match(/\b(\d{10,})\b/);
+          const processNumber = procMatch ? procMatch[1] : null;
+          if (!processNumber) return null;
+          const temDemonstrativo = !!carteiraNaLinha(row);
+          let demoIdx = -1;
+          if (temDemonstrativo) {
+            demoIdx = indiceDemonstrativo;
+            indiceDemonstrativo += 1;
+          }
+          return {
+            processNumber,
+            temDemonstrativo,
+            indiceDemonstrativo: demoIdx,
+            rowIndex,
+          };
+        })
+        .filter(Boolean);
+    },
+    PATH_ICONE_DEMONSTRATIVO,
+    modo,
+    indiceClique
+  );
+}
+
 async function contarLinhasDemonstrativo(page) {
-  return acharTodosClicaveisPorPathData(page, 'M216,64H56');
+  return avaliarCarteiraNaTabela(page, 'count');
+}
+
+async function listarProcessosTabela(page) {
+  return avaliarCarteiraNaTabela(page, 'list');
+}
+
+async function clicarRelatorioDaLinha(page, rowIndex) {
+  const clicou = await evaluateHelper(page, (idx, pathDemo) => {
+    const rows = [...document.querySelectorAll('table tbody tr')].filter(
+      (r) => r.querySelectorAll('td').length >= 5
+    );
+    const row = rows[idx];
+    if (!row) return false;
+    for (const p of row.querySelectorAll('path')) {
+      const d = p.getAttribute('d') || '';
+      if (d.startsWith(pathDemo)) continue;
+      const el =
+        p.closest('button') ||
+        p.closest('a') ||
+        p.closest('[role="button"]') ||
+        p.closest('svg')?.parentElement;
+      if (el) {
+        el.click();
+        return true;
+      }
+    }
+    const tds = [...row.querySelectorAll('td')];
+    const relCell = tds[tds.length - 2];
+    const btn = relCell?.querySelector('button, a, [role="button"]');
+    if (btn) {
+      btn.click();
+      return true;
+    }
+    return false;
+  }, rowIndex, PATH_ICONE_DEMONSTRATIVO);
+  if (!clicou) {
+    log(`⚠️ Ícone Relatórios da linha ${rowIndex + 1} não encontrado.`);
+    return false;
+  }
+  await sleep(2000);
+  return true;
+}
+
+async function tentarSalvarXmlApiPorProcesso(page, processNumber, pastaDownload) {
+  try {
+    const xml = await baixarXmlPorProcessNumber(page, processNumber, page.__hapvidaApiHeaders);
+    garantirPasta(pastaDownload);
+    const nomeTemp = `api_${processNumber}_${Date.now()}.xml`;
+    const caminho = path.join(pastaDownload, nomeTemp);
+    fs.writeFileSync(caminho, xml, 'utf8');
+    log(`✅ XML via API direta (${xml.length} chars): processo ${processNumber}`);
+    return { nome: nomeTemp, caminho };
+  } catch (err) {
+    log(`⚠️ API direta processo ${processNumber}: ${err.message}`);
+    return null;
+  }
+}
+
+// A lista pode demorar mais que os 3s do clicarBuscar: conta até repetir o mesmo
+// número duas vezes seguidas (ou estourar o tempo), para não concluir "0" cedo demais.
+async function contarLinhasQuandoEstavel(page, timeoutMs = 15000) {
+  const inicio = Date.now();
+  let anterior = await contarLinhasDemonstrativo(page);
+  while (Date.now() - inicio < timeoutMs) {
+    await sleep(1500);
+    const atual = await contarLinhasDemonstrativo(page);
+    if (atual > 0 && atual === anterior) return atual;
+    anterior = atual;
+  }
+  return anterior;
 }
 
 async function clicarDemonstrativoDaLinha(page, indice) {
-  const clicou = await clicarPorPathData(page, 'M216,64H56', indice);
+  const clicou = await avaliarCarteiraNaTabela(page, 'click', indice);
   if (!clicou) {
-    log(`⚠️ Ícone Demonstrativo da linha ${indice} não encontrado.`);
+    log(`⚠️ Ícone carteira (Demonstrativo) ${indice + 1} não encontrado na tabela.`);
     return false;
   }
   await sleep(2000);
@@ -458,11 +782,22 @@ function linhaJaBaixada(pastaDownload, mes, indice) {
 }
 
 async function clicarGerarXML(page) {
-  for (let t = 1; t <= 12; t++) {
-    const clicou = await clicarBotaoPorTexto(page, 'Gerar XML');
+  for (let t = 1; t <= 20; t++) {
+    const clicou = await evaluateHelper(page, () => {
+      const btn = [...document.querySelectorAll('button[type="button"], button')].find((b) =>
+        /Gerar\s*XML/i.test((b.textContent || '').replace(/\s+/g, ' '))
+      );
+      if (!btn || btn.disabled) return false;
+      btn.scrollIntoView({ block: 'center' });
+      btn.click();
+      return true;
+    });
     if (clicou) {
       await sleep(6000);
       return true;
+    }
+    if (t === 5 || t === 10) {
+      await page.evaluate(() => window.scrollTo(0, document.body.scrollHeight)).catch(() => {});
     }
     await sleep(1000);
   }
@@ -555,6 +890,7 @@ async function abrirNotificacoesEBaixar(page, pastaDownload) {
           const caminhoTemp = path.join(pastaDownload, nomeTemp);
           fs.writeFileSync(caminhoTemp, blobCapturado.text, 'utf8');
           log(`✅ Blob capturado e salvo diretamente (${blobCapturado.size} bytes).`);
+          await removerCopiaDoNavegador(pastaDownload, arquivosAntes, nomeTemp, blobCapturado.text);
           const sinoFechar = await comTimeout(
             page.$('[aria-label="Abrir menu de notificações"]'),
             15000,
@@ -612,9 +948,9 @@ async function abrirNotificacoesEBaixar(page, pastaDownload) {
 
 async function clicarVoltar(page) {
   for (let t = 1; t <= 3; t++) {
-    const clicou = await clicarBotaoPorTexto(page, 'Voltar');
+    const clicou = await clicarLinkVoltarMedicalProduction(page);
     if (!clicou) {
-      log(`⚠️ Botão "Voltar" não encontrado (tentativa ${t}/3).`);
+      log(`⚠️ Link Voltar (/medical-production) não encontrado (tentativa ${t}/3).`);
       await sleep(1500);
       continue;
     }
@@ -624,24 +960,62 @@ async function clicarVoltar(page) {
   return recuperarTelaBusca(page);
 }
 
-async function processarLinha(page, mes, pastaDownload, indice, totalLinhas) {
-  log(`➡️ Processando linha ${indice + 1}/${totalLinhas} (${mes.label}) ...`);
-
-  if (indice > 0) {
-    const refez = await refazerBusca(page, mes);
-    if (!refez) {
-      log(`⚠️ Não refiz a busca antes da linha ${indice + 1}.`);
-      return false;
+function moverArquivoComRotulo(caminhoOrigem, pastaDownload, rotulo, sequencia) {
+  const ext = path.extname(caminhoOrigem) || '.xml';
+  const base = path.basename(caminhoOrigem, ext);
+  let destino = path.join(
+    pastaDownload,
+    `${rotulo}_${String(sequencia + 1).padStart(2, '0')}_${base}${ext}`
+  );
+  if (fs.existsSync(destino)) {
+    destino = path.join(
+      pastaDownload,
+      `${rotulo}_${String(sequencia + 1).padStart(2, '0')}_${Date.now()}_${base}${ext}`
+    );
+  }
+  try {
+    fs.renameSync(caminhoOrigem, destino);
+  } catch (err) {
+    if (err.code === 'ENOENT' && fs.existsSync(destino)) return destino;
+    if (fs.existsSync(caminhoOrigem)) {
+      fs.copyFileSync(caminhoOrigem, destino);
+      fs.unlinkSync(caminhoOrigem);
+    } else if (!fs.existsSync(destino)) {
+      throw err;
     }
   }
+  return destino;
+}
 
+async function voltarParaListagemDemonstrativos(page) {
+  const voltou = await clicarVoltar(page);
+  if (voltou) return true;
+  log('⚠️ Voltar falhou — tentando recuperar tela ...');
+  return recuperarTelaBusca(page);
+}
+
+async function finalizarDownloadLinha(page, mes, pastaDownload, indice, baixado) {
+  if (!baixado) return false;
+  const destino = moverArquivoFinal(baixado.caminho, pastaDownload, mes, indice);
+  log(`✅ Arquivo salvo: ${destino}`);
+  if (!(await voltarParaListagemDemonstrativos(page))) return false;
+  await sleep(1500);
+  return true;
+}
+
+/**
+ * Clica um ícone M216 da listagem atual (sem refazer busca por mês), gera XML e salva.
+ * Usa sempre o índice informado — na tela inicial convém chamar com 0 até esvaziar a lista.
+ */
+async function processarIconeDemonstrativoNaListagem(page, pastaDownload, indiceIcone, rotulo, sequencia) {
   const cap = criarCapturaHeader(page);
-  const entrou = await clicarDemonstrativoDaLinha(page, indice);
+  const entrou = await clicarDemonstrativoDaLinha(page, indiceIcone);
   if (!entrou) {
     cap.dispose();
     return false;
   }
-  await sleep(2000);
+  await aguardarSairDaTelaBusca(page);
+  await sleep(1500);
 
   let baixado = null;
   const dados = cap.get();
@@ -658,17 +1032,126 @@ async function processarLinha(page, mes, pastaDownload, indice, totalLinhas) {
         page.__hapvidaApiHeaders
       );
     } catch (apiErr) {
-      log(`⚠️ Download via API falhou (${apiErr.message}) — tentando fluxo UI (Gerar XML + notificacoes)...`);
+      log(`⚠️ Download via API falhou (${apiErr.message}) — fluxo UI ...`);
     }
   }
 
   if (!baixado) {
-    const gerou = await clicarGerarXML(page);
-    if (!gerou) {
-      await clicarVoltar(page);
+    baixado = await fluxoUiDemonstrativoInterno(page, pastaDownload);
+  }
+
+  if (!baixado) {
+    await voltarParaListagemDemonstrativos(page);
+    return false;
+  }
+
+  const destino = moverArquivoComRotulo(baixado.caminho, pastaDownload, rotulo, sequencia);
+  log(`✅ Arquivo salvo: ${destino}`);
+  if (!(await voltarParaListagemDemonstrativos(page))) return false;
+  await sleep(1500);
+  return true;
+}
+
+/** Baixa todos os demonstrativos com ícone M216 visíveis na listagem atual (sem filtro de mês). */
+async function processarDemonstrativosVisiveisNaTela(page, pastaDownload, rotulo = 'inicial') {
+  await garantirPasta(pastaDownload);
+  if (!(await recuperarTelaBusca(page))) {
+    log(`❌ Não consegui acessar a listagem para "${rotulo}".`);
+    FALHAS.push(`${rotulo} (tela)`);
+    return;
+  }
+
+  await contarLinhasQuandoEstavel(page, 15000);
+  let totalInicial = await contarLinhasDemonstrativo(page);
+  log(
+    `📋 ${rotulo}: ${totalInicial} demonstrativo(s) com ícone na coluna Demonstrativo (XML liberado).`
+  );
+
+  if (totalInicial === 0) {
+    log(`ℹ️ Nenhum ícone de demonstrativo na tela (${rotulo}).`);
+    return;
+  }
+
+  let baixados = 0;
+
+  for (let i = 0; i < totalInicial; i++) {
+    if (encerrarGraciosamente) break;
+
+    log(`📥 ${rotulo}: baixando demonstrativo ${i + 1}/${totalInicial} (ícone ${i + 1}) ...`);
+
+    if (i > 0) {
+      await recuperarTelaBusca(page);
+      await sleep(1500);
+    }
+
+    let sucesso = false;
+    for (let tentativa = 1; tentativa <= 3 && !sucesso; tentativa++) {
+      if (tentativa > 1) {
+        log(`🔁 Retentativa ${tentativa}/3 (${rotulo}) ...`);
+        await recuperarTelaBusca(page);
+      }
+      try {
+        sucesso = await comTimeout(
+          processarIconeDemonstrativoNaListagem(page, pastaDownload, i, rotulo, i),
+          120000,
+          'Timeout processando demonstrativo visível na tela.'
+        );
+      } catch (err) {
+        log(`⚠️ ${err.message}`);
+        sucesso = false;
+      }
+    }
+
+    if (!sucesso) FALHAS.push(`${rotulo} item ${i + 1}`);
+    else baixados += 1;
+  }
+
+  log(`✅ ${rotulo}: ${baixados}/${totalInicial} arquivo(s) baixado(s) da listagem visível.`);
+}
+
+async function processarLinha(page, mes, pastaDownload, indice, totalLinhas, processo = null) {
+  const indiceDemoTabela = processo?.temDemonstrativo ? processo.indiceDemonstrativo : indice;
+  const procLabel = processo?.processNumber ? ` — processo ${processo.processNumber}` : '';
+  log(`➡️ Linha ${indice + 1}/${totalLinhas} (${mes.label})${procLabel} ...`);
+
+  if (indice > 0) {
+    const refez = await refazerBusca(page, mes);
+    if (!refez) {
+      log(`⚠️ Não refiz a busca antes da linha ${indice + 1}.`);
       return false;
     }
-    baixado = await abrirNotificacoesEBaixar(page, pastaDownload);
+  }
+
+  const cap = criarCapturaHeader(page);
+  const abriu = await abrirDetalheProcessoDaLinha(page, processo, indiceDemoTabela);
+  if (!abriu) {
+    cap.dispose();
+    return false;
+  }
+  await aguardarSairDaTelaBusca(page);
+  await sleep(1500);
+
+  let baixado = null;
+  const dados = cap.get();
+  cap.dispose();
+
+  if (dados?.uuid && dados?.processNumber) {
+    try {
+      baixado = await baixarXmlViaApi(
+        page,
+        dados.uuid,
+        dados.processNumber,
+        pastaDownload,
+        log,
+        page.__hapvidaApiHeaders
+      );
+    } catch (apiErr) {
+      log(`⚠️ Download via API falhou (${apiErr.message}) — fluxo UI (ícone → Gerar XML)...`);
+    }
+  }
+
+  if (!baixado) {
+    baixado = await fluxoUiDemonstrativoInterno(page, pastaDownload);
   }
 
   if (!baixado) {
@@ -677,17 +1160,7 @@ async function processarLinha(page, mes, pastaDownload, indice, totalLinhas) {
     return false;
   }
 
-  const destino = moverArquivoFinal(baixado.caminho, pastaDownload, mes, indice);
-  log(`✅ Arquivo salvo: ${destino}`);
-
-  const voltou = await clicarVoltar(page);
-  if (!voltou) {
-    log('⚠️ Voltar falhou — tentando recuperar tela ...');
-    if (!(await recuperarTelaBusca(page))) return false;
-  }
-
-  await sleep(1500);
-  return true;
+  return finalizarDownloadLinha(page, mes, pastaDownload, indice, baixado);
 }
 
 async function processarMes(page, mes, pastaDownload) {
@@ -706,11 +1179,34 @@ async function processarMes(page, mes, pastaDownload) {
     return;
   }
 
-  const totalLinhas = await contarLinhasDemonstrativo(page);
-  log(`📊 ${totalLinhas} processo(s) encontrado(s) para ${mes.label}.`);
+  const processos = await listarProcessosTabela(page);
+  const liberados = processos.filter((p) => p.temDemonstrativo);
+  await contarLinhasQuandoEstavel(page, 45000);
+  const totalLinhas = liberados.length;
+  const naTabela = processos.length;
+  const emAnalise = processos.filter((p) => !p.temDemonstrativo).length;
+  log(
+    `📊 ${mes.label}: ${naTabela} processo(s) na tabela, ${totalLinhas} com XML liberado (coluna Demonstrativo)` +
+      (emAnalise ? `, ${emAnalise} Em Análise sem ícone.` : '.')
+  );
 
   if (totalLinhas === 0) {
     log(`ℹ️ Nenhum processo para baixar em ${mes.label}.`);
+    try {
+      const pastaDebug = path.join(__dirname, 'debug');
+      if (!fs.existsSync(pastaDebug)) fs.mkdirSync(pastaDebug, { recursive: true });
+      const marca = `${mes.mm}-${mes.yyyy}_${Date.now()}`;
+      const estado = await page.evaluate(() => ({
+        productionMonth: document.querySelector('#productionMonth')?.value || '',
+        linhasTabela: document.querySelectorAll('table tbody tr').length,
+        trecho: (document.body.innerText || '').replace(/\s+/g, ' ').trim().slice(0, 400),
+      }));
+      log(`🔍 Debug busca vazia (${mes.label}): ${JSON.stringify(estado)}`);
+      fs.writeFileSync(path.join(pastaDebug, `busca_vazia_${marca}.json`), JSON.stringify(estado, null, 2));
+      await page.screenshot({ path: path.join(pastaDebug, `busca_vazia_${marca}.png`), fullPage: true }).catch(() => {});
+    } catch (_) {
+      /* debug opcional */
+    }
     return;
   }
 
@@ -722,6 +1218,8 @@ async function processarMes(page, mes, pastaDownload) {
 
   for (let i = 0; i < totalLinhas; i++) {
     if (encerrarGraciosamente) return;
+
+    const processo = liberados[i];
 
     if (linhaJaBaixada(pastaDownload, mes, i)) {
       log(`⏭️ Linha ${i + 1} de ${mes.label} já baixada — pulando.`);
@@ -736,7 +1234,7 @@ async function processarMes(page, mes, pastaDownload) {
       }
       try {
         sucesso = await comTimeout(
-          processarLinha(page, mes, pastaDownload, i, totalLinhas),
+          processarLinha(page, mes, pastaDownload, i, totalLinhas, processo),
           120000,
           'Timeout geral processando a linha (trava não coberta pelos timeouts internos).'
         );
@@ -846,6 +1344,10 @@ async function executarAutomacao() {
     pastaDownload = pastaDemonstrativo('conta');
     await configurarPastaDownload(browser, pastaDownload);
     await abrirProducaoDemonstrativo(page);
+
+    log('');
+    log('========== Demonstrativos visíveis na tela (antes da busca por mês) ==========');
+    await processarDemonstrativosVisiveisNaTela(page, pastaDownload, 'inicial');
 
     for (const mesTexto of MESES_ALVO) {
       if (encerrarGraciosamente) break;

@@ -35,11 +35,11 @@ arquivos de julho/2026 baixados sem falha, idempotência confirmada.
 ## Fluxo
 
 1. Login (`#cnpj` + `#password`)
-2. Menu hambúrguer → **Produção | Demonstrativo**
+2. Menu hambúrguer → **Produção | Demonstrativo** (`/medical-production`)
 3. Breadcrumb **Produção Médica** (fecha overlay)
-4. Campo `#productionMonth` — mês alvo (MM/AAAA)
-5. Buscar → percorrer linhas → **Demonstrativo** → **Gerar XML**
-6. Sino de notificações → **(Download)** → salvar em `downloads/`
+4. **Tela inicial:** baixa todos os XML liberados na listagem (ícone carteira na coluna **Demonstrativo**, path `M216,64H56`) — arquivos `inicial_01_…`, `inicial_02_…`, …
+5. **Por mês** (`HAPVIDA_MESES_ALVO`): filtra `#productionMonth`, busca, repete só linhas com ícone na coluna Demonstrativo
+6. Em cada item: abre detalhe → **Gerar XML** → sino → **(Download)** → **Voltar** (`a[href="/medical-production"]`)
 
 ## Saída
 

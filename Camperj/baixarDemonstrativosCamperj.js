@@ -30,7 +30,7 @@ const puppeteer = require('puppeteer');
 const { isForceRedownload } = require('../lib/forceRedownload.js');
 const fs = require('fs');
 const path = require('path');
-const { USUARIO, SENHA, URL_BASE, mesDentroDoPeriodo, PASTA_SAIDA, PASTA_DEBUG, HEADLESS, pastaDemonstrativo } = require('./config.js');
+const { USUARIO, SENHA, URL_BASE, mesDentroDoPeriodo, PASTA_SAIDA, PASTA_DEBUG, HEADLESS, pastaDemonstrativo, detectarClinica } = require('./config.js');
 
 const FALHAS = [];
 let encerrarGraciosamente = false;
@@ -284,6 +284,8 @@ async function processarContaMedica(page, pastaDownload) {
   await aguardarLinksOuMensagem(page, 'a.mes-ano-ref');
 
   const pastaTipo = pastaDemonstrativo('ContaMedica');
+  // Com FORCE_REDOWNLOAD o arquivoJaBaixado é sempre false; sem isso o mesmo mês seria reaberto sem fim.
+  const tentados = new Set();
 
   for (let protecaoLoop = 0; protecaoLoop < 200; protecaoLoop++) {
     if (encerrarGraciosamente) return;
@@ -292,11 +294,13 @@ async function processarContaMedica(page, pastaDownload) {
     const meses = await page.evaluate(() => [...document.querySelectorAll('a.mes-ano-ref')].map((a) => a.textContent.trim()));
 
     const alvo = meses.find((label) => {
+      if (tentados.has(label)) return false;
       const mesAno = parseMesAno(label);
       if (!mesAno || !mesDentroDoPeriodo(mesAno.mm, mesAno.yyyy)) return false;
       return !arquivoJaBaixado(pastaTipo, `${label.replace('/', '-')}_`);
     });
     if (!alvo) break;
+    tentados.add(alvo);
 
     log(`➡️ Conta Médica ${alvo}: abrindo mês ...`);
     const clicouMes = await page.evaluate((label) => {
@@ -384,13 +388,15 @@ async function processarMesPagamento(page, opcao, pastaTipo, pastaDownload) {
   await aguardarLinksOuMensagem(page, 'a.dt-pagamento');
   await expandirTabelaResultado(page);
 
+  const tentadas = new Set();
   for (let protecaoLoop = 0; protecaoLoop < 50; protecaoLoop++) {
     if (encerrarGraciosamente) return;
 
     const datas = await page.evaluate(() => [...document.querySelectorAll('a.dt-pagamento')].map((a) => a.textContent.trim()));
     const prefixoBase = (d) => `${opcao.texto.replace('/', '-')}_${d.replace(/\//g, '-')}_`;
-    const dataAlvo = datas.find((d) => !arquivoJaBaixado(pastaTipo, prefixoBase(d)));
+    const dataAlvo = datas.find((d) => !tentadas.has(d) && !arquivoJaBaixado(pastaTipo, prefixoBase(d)));
     if (!dataAlvo) break;
+    tentadas.add(dataAlvo);
 
     log(`   📄 Data de pagamento ${dataAlvo} ...`);
     const clicouData = await page.evaluate((d) => {
@@ -465,8 +471,8 @@ async function tentarSessao(headless) {
   const { browser, page } = await criarBrowser(headless);
   try {
     await fazerLogin(page);
-        const clinicaInfo = await detectarClinica(page);
-        log(`Pasta clínica: ${clinicaInfo.name} (fonte: ${clinicaInfo.source})`);
+    const clinicaInfo = await detectarClinica(page);
+    log(`Pasta clínica: ${clinicaInfo.name} (fonte: ${clinicaInfo.source})`);
     return { browser, page, logado: true };
   } catch (err) {
     log(`  (${headless ? 'headless' : 'minimizado'}) login falhou: ${err.message}`);

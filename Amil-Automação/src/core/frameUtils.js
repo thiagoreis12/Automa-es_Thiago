@@ -48,12 +48,23 @@ async function readSelectOptions(frame, selector) {
     );
 }
 
-async function extractLinksFromFrame(frame, selector) {
-  const rawLinks = await frame.locator(selector).evaluateAll((nodes) =>
-    nodes
-      .map((node) => ({ href: node.getAttribute('href'), text: node.textContent.trim() }))
-      .filter((link) => link.href && !link.href.startsWith('javascript:'))
-  );
+async function extractLinksFromFrame(frame, selector, attempts = 3) {
+  let rawLinks;
+  for (let i = 1; i <= attempts; i += 1) {
+    try {
+      rawLinks = await frame.locator(selector).evaluateAll((nodes) =>
+        nodes
+          .map((node) => ({ href: node.getAttribute('href'), text: node.textContent.trim() }))
+          .filter((link) => link.href && !link.href.startsWith('javascript:'))
+      );
+      break;
+    } catch (err) {
+      // Frame ainda recarregando depois de um clique/select do SisAmil.
+      if (i === attempts || !/context was destroyed|navigation/i.test(err.message)) throw err;
+      await frame.page().waitForTimeout(1500);
+      await frame.waitForLoadState('domcontentloaded').catch(() => {});
+    }
+  }
 
   const base = frame.url();
   return rawLinks.map((link) => ({ ...link, absoluteUrl: new URL(link.href, base).toString() }));

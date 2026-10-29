@@ -103,11 +103,19 @@ async function garantirHomeComSisAmil(context, page) {
   await page.waitForTimeout(800);
   page = await garantirPaginaAberta(context, page);
 
-  let hasSis = await page.locator(selectors.acessarSisAmilButton).isVisible().catch(() => false);
+  // isVisible() não espera: a home Angular renderiza o botão alguns segundos depois.
+  const sisButton = () => page.locator(selectors.acessarSisAmilButton).first();
+  let hasSis = await sisButton()
+    .waitFor({ state: 'visible', timeout: 20000 })
+    .then(() => true)
+    .catch(() => false);
   if (!hasSis) {
     await page.goto(config.urls.home, { waitUntil: 'domcontentloaded' });
-    await page.waitForTimeout(1200);
-    hasSis = await page.locator(selectors.acessarSisAmilButton).isVisible().catch(() => false);
+    await page.waitForLoadState('load').catch(() => {});
+    hasSis = await sisButton()
+      .waitFor({ state: 'visible', timeout: 20000 })
+      .then(() => true)
+      .catch(() => false);
   }
 
   if (!hasSis) {

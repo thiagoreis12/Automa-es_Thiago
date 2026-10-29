@@ -37,6 +37,7 @@ vi.mock('@config/index.js', () => ({
       downloads: '/tmp/downloads',
     },
   },
+  dirDemonstrativoConta: vi.fn(() => '/tmp/downloads/Clinica/Cassi/Demonstrativo de Conta'),
 }));
 
 vi.mock('@utils/logger.js', () => ({
@@ -75,7 +76,7 @@ describe('ExcelExporter', () => {
       (fs.existsSync as any).mockReturnValueOnce(false);
 
       const { ExcelExporter } = await import('../ExcelExporter.js');
-      new ExcelExporter();
+      await new ExcelExporter().exportar([], 'TestCompany');
 
       expect(fs.mkdirSync).toHaveBeenCalled();
     });

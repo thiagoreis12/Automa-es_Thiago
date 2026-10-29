@@ -64,6 +64,7 @@ async function processOperadoraMonths(sisAmilPage, frame, operadora) {
     try {
       await voltarFrame.locator(selectors.voltarArrow).first().click();
       await sisAmilPage.waitForTimeout(800);
+      await frame.waitForLoadState('domcontentloaded').catch(() => {});
     } catch {
       keepPaging = false;
     }

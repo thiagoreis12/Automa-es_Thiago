@@ -346,9 +346,22 @@ async function fazerLogin(page) {
   await aceitarCookies(page);
 }
 
+// Depois do login/cookies a home ainda pode recarregar: refaz o evaluate se a página navegar no meio.
+async function avaliarAposNavegacao(page, fn) {
+  for (let tentativa = 1; ; tentativa++) {
+    try {
+      return await page.evaluate(fn);
+    } catch (err) {
+      if (tentativa >= 5 || !/Execution context was destroyed|Cannot find context/i.test(err.message)) throw err;
+      await page.waitForNavigation({ waitUntil: 'networkidle2', timeout: 15000 }).catch(() => {});
+      await sleep(1000);
+    }
+  }
+}
+
 async function abrirDemonstrativoTiss(page) {
   log('📂 Abrindo "Extrato" ...');
-  const clicouExtrato = await page.evaluate(() => {
+  const clicouExtrato = await avaliarAposNavegacao(page, () => {
     const el = [...document.querySelectorAll('a.menu-principal-li')].find(
       (a) => (a.textContent || '').trim() === 'Extrato'
     );

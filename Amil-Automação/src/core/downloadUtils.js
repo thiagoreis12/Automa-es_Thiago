@@ -171,7 +171,14 @@ async function downloadViaAction(opts) {
 async function savePageAsPdf(page, destDir, filename) {
   fs.mkdirSync(destDir, { recursive: true });
   const dest = path.join(destDir, filename);
-  await page.pdf({ path: dest });
+  // printBackground + A4: o frameset do SisAmil cortava o demonstrativo quando
+  // page.pdf() rodava na aba principal; quem chama deve preferir uma página isolada.
+  await page.pdf({
+    path: dest,
+    format: 'A4',
+    printBackground: true,
+    margin: { top: '8mm', bottom: '8mm', left: '8mm', right: '8mm' },
+  });
   logger.success(`Arquivo salvo: ${dest}`);
   return dest;
 }
