@@ -13,9 +13,17 @@ $logDir = Join-Path $Root "logs-santa-casa-ourinhos"
 New-Item -ItemType Directory -Force -Path $logDir | Out-Null
 $logFile = Join-Path $logDir ("rodada-{0:yyyyMMdd-HHmm}.log" -f (Get-Date))
 
+$hadFailure = $false
+
 function Run-Step($Label, $Dir, [scriptblock]$Block) {
   Write-Host "`n========== $Label ==========" -ForegroundColor Cyan
-  Push-Location (Join-Path $Root $Dir)
+  $stepDir = Join-Path $Root $Dir
+  if (-not (Test-Path $stepDir)) {
+    Write-Host "FALHA $Label : pasta não encontrada: $stepDir" -ForegroundColor Red
+    $script:hadFailure = $true
+    return
+  }
+  Push-Location $stepDir
   try {
     & $Block 2>&1 | Tee-Object -FilePath $logFile -Append
     $code = $LASTEXITCODE
@@ -29,8 +37,11 @@ function Run-Step($Label, $Dir, [scriptblock]$Block) {
   }
 }
 
-$hadFailure = $false
 node scripts/limpar-logs.js | Tee-Object -FilePath $logFile -Append
+if ($LASTEXITCODE -ne 0) {
+  Write-Host "FALHA: limpar-logs.js (exit $LASTEXITCODE)" -ForegroundColor Red
+  $hadFailure = $true
+}
 
 Run-Step "Funcesp/Vivest" "Funcesp-Vivest" {
   $env:DATE_MODE = "custom"
@@ -67,8 +78,10 @@ Run-Step "Bradesco" "Bradesco-Recebimento" {
 }
 
 Run-Step "Unimed Ourinhos" "Unimed-Demonstrativo" {
-  $env:UNIMED_USUARIO = "53412144000111"
-  $env:UNIMED_SENHA = "pOHVhyEI"
+  if (-not $env:UNIMED_SENHA) {
+    throw "Defina UNIMED_SENHA no ambiente antes de rodar este passo."
+  }
+  $env:UNIMED_USUARIO = if ($env:UNIMED_USUARIO) { $env:UNIMED_USUARIO } else { "53412144000111" }
   $env:UNIMED_MESES_ALVO = "09/2026,10/2026"
   $env:UNIMED_TIPOS = "pagamento,analise"
   $env:UNIMED_HEADLESS = "true"

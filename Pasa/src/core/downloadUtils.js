@@ -63,12 +63,12 @@ async function saveFromUrl(page, url, dest) {
   return dest;
 }
 
-async function waitForDownloadEvent(page, context, waitMs) {
-  const popup = await context.waitForEvent('page', { timeout: waitMs }).catch(() => null);
+async function consumeBrowserDownload(popupPromise, pageDownloadPromise, contextDownloadPromise, popupDownloadWaitMs) {
+  const popup = await popupPromise.catch(() => null);
 
   if (popup) {
     try {
-      const download = await popup.waitForEvent('download', { timeout: waitMs });
+      const download = await popup.waitForEvent('download', { timeout: popupDownloadWaitMs });
       await popup.close().catch(() => {});
       return download;
     } catch {
@@ -76,10 +76,9 @@ async function waitForDownloadEvent(page, context, waitMs) {
     }
   }
 
-  return (
-    (await page.waitForEvent('download', { timeout: 500 }).catch(() => null)) ||
-    (await context.waitForEvent('download', { timeout: 500 }).catch(() => null))
-  );
+  const pageDownload = await pageDownloadPromise.catch(() => null);
+  if (pageDownload) return pageDownload;
+  return contextDownloadPromise.catch(() => null);
 }
 
 async function saveFromBrowserDownload(download, dest) {
@@ -112,6 +111,13 @@ async function clickAndDownloadOnce({ page, context, clickSelector, destDir, fil
   for (let attempt = 1; attempt <= MAX_CLICKS; attempt += 1) {
     const apiTimeout = attempt === 1 ? 120000 : timeoutMs;
     const downloadWaitMs = attempt === 1 ? RETRY_WAIT_MS : Math.max(timeoutMs - RETRY_WAIT_MS, 30000);
+
+    const popupPromise = context.waitForEvent('page', { timeout: downloadWaitMs });
+    const pageDownloadPromise = page.waitForEvent('download', { timeout: downloadWaitMs });
+    const contextDownloadPromise = context.waitForEvent('download', { timeout: downloadWaitMs });
+    void popupPromise.catch(() => {});
+    void pageDownloadPromise.catch(() => {});
+    void contextDownloadPromise.catch(() => {});
 
     try {
       if (attempt > 1) {
@@ -147,7 +153,12 @@ async function clickAndDownloadOnce({ page, context, clickSelector, destDir, fil
         logger.warn('API confirmou Success mas não retornou URL utilizável — tentando popup do browser...');
       }
 
-      const download = await waitForDownloadEvent(page, context, downloadWaitMs);
+      const download = await consumeBrowserDownload(
+        popupPromise,
+        pageDownloadPromise,
+        contextDownloadPromise,
+        downloadWaitMs
+      );
       if (download) {
         return await saveFromBrowserDownload(download, dest);
       }
@@ -160,6 +171,15 @@ async function clickAndDownloadOnce({ page, context, clickSelector, destDir, fil
       throw new Error('Operadora confirmou o arquivo, mas o download não iniciou após dois cliques.');
     } catch (err) {
       lastError = err;
+      const earlyDownload = await consumeBrowserDownload(
+        popupPromise,
+        pageDownloadPromise,
+        contextDownloadPromise,
+        downloadWaitMs
+      ).catch(() => null);
+      if (earlyDownload) {
+        return await saveFromBrowserDownload(earlyDownload, dest);
+      }
       const msg = err.message || '';
 
       if (

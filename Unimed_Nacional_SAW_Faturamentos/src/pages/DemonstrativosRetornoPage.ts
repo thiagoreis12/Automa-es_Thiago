@@ -26,6 +26,19 @@ interface LinhaDemo {
   periodo: string;
 }
 
+function extrairXmlTiss(text: string): string | null {
+  const start = text.search(/<\?xml/i);
+  if (start < 0) return null;
+  const slice = text.slice(start);
+  const rootClose = slice.match(/<\/(?:[\w-]+:)?mensagemTISS\s*>/i);
+  if (!rootClose || rootClose.index === undefined) return null;
+  return slice.slice(0, rootClose.index + rootClose[0].length);
+}
+
+function isXmlTissValid(content: string): boolean {
+  return /<\?xml/i.test(content) && /<(?:[\w-]+:)?mensagemTISS/i.test(content);
+}
+
 export class DemonstrativosRetornoPage extends BasePage {
   constructor(page: Page) {
     super(page);
@@ -279,7 +292,14 @@ export class DemonstrativosRetornoPage extends BasePage {
     );
 
     const downloadPromise = this.page.waitForEvent('download', { timeout: 60000 });
-    await this.linkDaChave(linha.chave).first().click({ force: true });
+    void downloadPromise.catch(() => {});
+
+    try {
+      await this.linkDaChave(linha.chave).first().click({ force: true });
+    } catch (clickErr) {
+      void downloadPromise.catch(() => {});
+      throw clickErr;
+    }
 
     try {
       const download = await downloadPromise;
@@ -288,21 +308,36 @@ export class DemonstrativosRetornoPage extends BasePage {
       await sleep(1500);
       const bodyText = await this.page.locator('body').innerText().catch(() => '');
       const content = await this.page.content().catch(() => '');
-      const xmlCandidate =
-        content.match(/<\?xml[\s\S]{50,}/i)?.[0] ||
+      const rawCandidate =
+        extrairXmlTiss(content) ||
+        extrairXmlTiss(bodyText) ||
         (bodyText.includes('<?xml') || bodyText.includes('<ansTISS') || bodyText.includes('<mensagemTISS')
           ? bodyText
           : '');
 
-      if (!xmlCandidate || xmlCandidate.length < 80) {
+      if (!rawCandidate || rawCandidate.length < 80) {
         throw new Error('Download nao disparou e XML nao apareceu na pagina');
       }
 
-      fs.writeFileSync(targetPath, xmlCandidate, 'utf-8');
+      if (!isXmlTissValid(rawCandidate)) {
+        if (fs.existsSync(targetPath)) fs.unlinkSync(targetPath);
+        throw new Error('Conteudo extraido nao e XML TISS valido');
+      }
+
+      fs.writeFileSync(targetPath, rawCandidate, 'utf-8');
+    }
+
+    const written = fs.readFileSync(targetPath, 'utf-8');
+    if (!isXmlTissValid(written)) {
+      fs.unlinkSync(targetPath);
+      throw new Error('Arquivo salvo nao e XML TISS valido');
     }
 
     const size = fs.statSync(targetPath).size;
-    if (size < 50) throw new Error(`Arquivo muito pequeno (${size} bytes)`);
+    if (size < 50) {
+      fs.unlinkSync(targetPath);
+      throw new Error(`Arquivo muito pequeno (${size} bytes)`);
+    }
 
     logger.info(`XML salvo: ${targetPath}`);
     await sleep(500);

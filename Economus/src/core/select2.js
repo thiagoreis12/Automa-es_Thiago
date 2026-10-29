@@ -25,7 +25,7 @@ async function listOperadoras(page, selectors) {
 // select2. "Lembrar Novamente" só fecha agora, sem mudar preferência da conta.
 async function fecharComunicados(page) {
   for (let i = 0; i < 5; i++) {
-    const botao = page.locator('bc-modal-evolution button', { hasText: 'Lembrar Novamente' }).first();
+    const botao = page.locator('bc-modal-evolution button:visible', { hasText: 'Lembrar Novamente' }).first();
     if (!(await botao.isVisible().catch(() => false))) return;
     await botao.click().catch(() => {});
     await page.waitForTimeout(800);

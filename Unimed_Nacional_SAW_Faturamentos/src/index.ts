@@ -23,6 +23,7 @@ class UnimedNacionalSawBot {
 
       if (companies.length === 0) {
         logger.error('Nenhuma empresa para processar');
+        process.exitCode = 1;
         return;
       }
 
@@ -73,6 +74,7 @@ class UnimedNacionalSawBot {
       if (!ok) {
         logger.error(`Falha no login: ${company.name}`);
         await browserManager.screenshot(`login-failed-${company.id}`);
+        process.exitCode = 1;
         return;
       }
 
@@ -95,11 +97,15 @@ class UnimedNacionalSawBot {
       for (const arq of result.arquivos) {
         logger.info(`  - ${arq}`);
       }
+      if (result.falhas > 0) {
+        process.exitCode = 1;
+      }
     } catch (error) {
       logger.error(
         `Erro ao processar ${company.name}: ${error instanceof Error ? error.message : error}`
       );
       await browserManager.screenshot(`error-${company.id}`);
+      process.exitCode = 1;
     } finally {
       await browserManager.close();
     }

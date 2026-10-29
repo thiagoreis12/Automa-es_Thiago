@@ -25,6 +25,7 @@ const {
   SENHA,
   URL_PORTAL,
   MESES_ALVO,
+  PASSO_INICIAL,
   HEADLESS,
   detectarClinica,
   pastaDemonstrativo,
@@ -635,13 +636,13 @@ async function avaliarCarteiraNaTabela(page, modo, indiceClique = 0) {
           const texto = (row.innerText || '').replace(/\s+/g, ' ');
           const procMatch = texto.match(/\b(\d{10,})\b/);
           const processNumber = procMatch ? procMatch[1] : null;
-          if (!processNumber) return null;
           const temDemonstrativo = !!carteiraNaLinha(row);
           let demoIdx = -1;
           if (temDemonstrativo) {
             demoIdx = indiceDemonstrativo;
             indiceDemonstrativo += 1;
           }
+          if (!processNumber) return null;
           return {
             processNumber,
             temDemonstrativo,
@@ -960,13 +961,12 @@ async function clicarVoltar(page) {
   return recuperarTelaBusca(page);
 }
 
-function moverArquivoComRotulo(caminhoOrigem, pastaDownload, rotulo, sequencia) {
+function moverArquivoComRotulo(caminhoOrigem, pastaDownload, rotulo, sequencia, processNumber = null) {
   const ext = path.extname(caminhoOrigem) || '.xml';
   const base = path.basename(caminhoOrigem, ext);
-  let destino = path.join(
-    pastaDownload,
-    `${rotulo}_${String(sequencia + 1).padStart(2, '0')}_${base}${ext}`
-  );
+  let destino = processNumber
+    ? path.join(pastaDownload, `${rotulo}_proc_${processNumber}${ext}`)
+    : path.join(pastaDownload, `${rotulo}_${String(sequencia + 1).padStart(2, '0')}_${base}${ext}`);
   if (fs.existsSync(destino)) {
     destino = path.join(
       pastaDownload,
@@ -1007,7 +1007,14 @@ async function finalizarDownloadLinha(page, mes, pastaDownload, indice, baixado)
  * Clica um ícone M216 da listagem atual (sem refazer busca por mês), gera XML e salva.
  * Usa sempre o índice informado — na tela inicial convém chamar com 0 até esvaziar a lista.
  */
-async function processarIconeDemonstrativoNaListagem(page, pastaDownload, indiceIcone, rotulo, sequencia) {
+async function processarIconeDemonstrativoNaListagem(
+  page,
+  pastaDownload,
+  indiceIcone,
+  rotulo,
+  sequencia,
+  processNumber = null
+) {
   const cap = criarCapturaHeader(page);
   const entrou = await clicarDemonstrativoDaLinha(page, indiceIcone);
   if (!entrou) {
@@ -1045,7 +1052,7 @@ async function processarIconeDemonstrativoNaListagem(page, pastaDownload, indice
     return false;
   }
 
-  const destino = moverArquivoComRotulo(baixado.caminho, pastaDownload, rotulo, sequencia);
+  const destino = moverArquivoComRotulo(baixado.caminho, pastaDownload, rotulo, sequencia, processNumber);
   log(`✅ Arquivo salvo: ${destino}`);
   if (!(await voltarParaListagemDemonstrativos(page))) return false;
   await sleep(1500);
@@ -1062,24 +1069,40 @@ async function processarDemonstrativosVisiveisNaTela(page, pastaDownload, rotulo
   }
 
   await contarLinhasQuandoEstavel(page, 15000);
-  let totalInicial = await contarLinhasDemonstrativo(page);
+  const processos = await listarProcessosTabela(page);
+  const liberados = processos.filter((p) => p.temDemonstrativo);
   log(
-    `📋 ${rotulo}: ${totalInicial} demonstrativo(s) com ícone na coluna Demonstrativo (XML liberado).`
+    `📋 ${rotulo}: ${liberados.length} demonstrativo(s) com ícone na coluna Demonstrativo (XML liberado).`
   );
 
-  if (totalInicial === 0) {
+  if (liberados.length === 0) {
     log(`ℹ️ Nenhum ícone de demonstrativo na tela (${rotulo}).`);
     return;
   }
 
   let baixados = 0;
 
-  for (let i = 0; i < totalInicial; i++) {
+  for (let idx = 0; idx < liberados.length; idx++) {
     if (encerrarGraciosamente) break;
 
-    log(`📥 ${rotulo}: baixando demonstrativo ${i + 1}/${totalInicial} (ícone ${i + 1}) ...`);
+    const proc = liberados[idx];
+    const indiceIcone = proc.indiceDemonstrativo;
 
-    if (i > 0) {
+    if (proc.processNumber && !isForceRedownload()) {
+      const keyFile = path.join(pastaDownload, `${rotulo}_proc_${proc.processNumber}.xml`);
+      if (fs.existsSync(keyFile)) {
+        log(`⏭️ ${rotulo}: processo ${proc.processNumber} já baixado, pulando.`);
+        continue;
+      }
+    }
+
+    log(
+      `📥 ${rotulo}: baixando ${idx + 1}/${liberados.length}` +
+        (proc.processNumber ? ` (processo ${proc.processNumber})` : '') +
+        ' ...'
+    );
+
+    if (idx > 0) {
       await recuperarTelaBusca(page);
       await sleep(1500);
     }
@@ -1092,7 +1115,14 @@ async function processarDemonstrativosVisiveisNaTela(page, pastaDownload, rotulo
       }
       try {
         sucesso = await comTimeout(
-          processarIconeDemonstrativoNaListagem(page, pastaDownload, i, rotulo, i),
+          processarIconeDemonstrativoNaListagem(
+            page,
+            pastaDownload,
+            indiceIcone,
+            rotulo,
+            idx,
+            proc.processNumber
+          ),
           120000,
           'Timeout processando demonstrativo visível na tela.'
         );
@@ -1102,11 +1132,11 @@ async function processarDemonstrativosVisiveisNaTela(page, pastaDownload, rotulo
       }
     }
 
-    if (!sucesso) FALHAS.push(`${rotulo} item ${i + 1}`);
+    if (!sucesso) FALHAS.push(`${rotulo} item ${idx + 1}`);
     else baixados += 1;
   }
 
-  log(`✅ ${rotulo}: ${baixados}/${totalInicial} arquivo(s) baixado(s) da listagem visível.`);
+  log(`✅ ${rotulo}: ${baixados}/${liberados.length} arquivo(s) baixado(s) da listagem visível.`);
 }
 
 async function processarLinha(page, mes, pastaDownload, indice, totalLinhas, processo = null) {
@@ -1179,9 +1209,9 @@ async function processarMes(page, mes, pastaDownload) {
     return;
   }
 
+  await contarLinhasQuandoEstavel(page, 45000);
   const processos = await listarProcessosTabela(page);
   const liberados = processos.filter((p) => p.temDemonstrativo);
-  await contarLinhasQuandoEstavel(page, 45000);
   const totalLinhas = liberados.length;
   const naTabela = processos.length;
   const emAnalise = processos.filter((p) => !p.temDemonstrativo).length;
@@ -1345,9 +1375,13 @@ async function executarAutomacao() {
     await configurarPastaDownload(browser, pastaDownload);
     await abrirProducaoDemonstrativo(page);
 
-    log('');
-    log('========== Demonstrativos visíveis na tela (antes da busca por mês) ==========');
-    await processarDemonstrativosVisiveisNaTela(page, pastaDownload, 'inicial');
+    if (PASSO_INICIAL) {
+      log('');
+      log('========== Demonstrativos visíveis na tela (antes da busca por mês) ==========');
+      await processarDemonstrativosVisiveisNaTela(page, pastaDownload, 'inicial');
+    } else {
+      log('ℹ️ Passo inicial desabilitado (HAPVIDA_PASSO_INICIAL=false).');
+    }
 
     for (const mesTexto of MESES_ALVO) {
       if (encerrarGraciosamente) break;

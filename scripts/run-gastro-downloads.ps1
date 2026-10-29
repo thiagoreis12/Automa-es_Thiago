@@ -9,6 +9,8 @@ $env:CLINICA_PASTA = "Gastro imagem"
 
 node (Join-Path $Root "scripts\limpar-logs.js") 2>$null | Out-Null
 
+$script:stepFailures = @()
+
 function Run-Step($Label, $Dir, $Block) {
   Write-Host "`n========== $Label ==========" -ForegroundColor Cyan
   Push-Location (Join-Path $Root $Dir)
@@ -20,6 +22,7 @@ function Run-Step($Label, $Dir, $Block) {
     Write-Host "OK: $Label" -ForegroundColor Green
   } catch {
     Write-Host "FALHA: $Label — $_" -ForegroundColor Red
+    $script:stepFailures += $Label
   } finally {
     Pop-Location
   }
@@ -137,3 +140,7 @@ Run-Step "Camperj" "Camperj" {
 }
 
 Write-Host "`nRodada Gastro finalizada. Rode: node scripts/relatorio-downloads-gastro.js" -ForegroundColor Yellow
+if ($script:stepFailures.Count -gt 0) {
+  Write-Host "Falhas: $($script:stepFailures -join ', ')" -ForegroundColor Red
+  exit 1
+}

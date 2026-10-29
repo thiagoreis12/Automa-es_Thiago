@@ -13,10 +13,16 @@ const LEGACY_LAYOUT = Boolean(process.env.DOWNLOADS_DIR?.trim());
 
 /** DP = pagamento, DC = análise. Padrão: tenta os dois (DP pode não existir em algumas datas). */
 function tiposDemonstrativo(): Array<'DP' | 'DC'> {
-  const raw = (process.env.SULAMERICA_TIPOS || 'DP,DC').trim();
-  const parts = raw.split(/[,;\s]+/).filter(Boolean).map((s) => s.toUpperCase());
+  const envRaw = process.env.SULAMERICA_TIPOS;
+  if (envRaw === undefined || envRaw.trim() === '') {
+    return ['DP', 'DC'];
+  }
+  const parts = envRaw.trim().split(/[,;\s]+/).filter(Boolean).map((s) => s.toUpperCase());
   const valid = parts.filter((t) => t === 'DP' || t === 'DC') as Array<'DP' | 'DC'>;
-  return valid.length ? valid : ['DP', 'DC'];
+  if (!valid.length) {
+    throw new Error('SULAMERICA_TIPOS não contém DP nem DC válidos');
+  }
+  return valid;
 }
 
 // DP (Demonstrativo de Pagamento) e DC (Demonstrativo de Conta)

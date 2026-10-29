@@ -93,16 +93,16 @@ async function baixarMes(page, context, operadora, mesAno, destDir, protocoloSet
 
   logger.info(`[Pagamento] ${operadora.text} - ${mesAno}: selecionando operadora e competência...`);
 
-  await page.goto(config.urls.pagamento, { waitUntil: 'domcontentloaded' });
-  await page.waitForTimeout(1000);
-  await select2.selectOperadora(page, selectors, operadora.text);
-  await page.locator(selectors.competenciaTabLink).click();
-  await page.waitForTimeout(400);
-  await monthPicker.pickCompetencia(page, selectors, mm, yyyy);
-
   const filename = pagamentoFilename(mesAno);
 
   try {
+    await page.goto(config.urls.pagamento, { waitUntil: 'domcontentloaded' });
+    await page.waitForTimeout(1000);
+    await select2.selectOperadora(page, selectors, operadora.text);
+    await page.locator(selectors.competenciaTabLink).click();
+    await page.waitForTimeout(400);
+    await monthPicker.pickCompetencia(page, selectors, mm, yyyy);
+
     const savedPath = await downloadUtils.clickAndDownload({
       page,
       context,

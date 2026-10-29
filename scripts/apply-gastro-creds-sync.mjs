@@ -40,7 +40,7 @@ function patchEnv(rel, updates) {
   for (const [key, val] of Object.entries(updates)) {
     const re = new RegExp(`^(${key}=).*`, 'm');
     if (re.test(text)) {
-      const next = text.replace(re, `$1${val}`);
+      const next = text.replace(re, (_match, prefix) => `${prefix}${val}`);
       if (next !== text) {
         text = next;
         touched = true;

@@ -16,40 +16,45 @@ class BrowserManager {
       async () => {
         logger.info('Iniciando navegador...');
 
-        this.browser = await chromium.launch({
-          headless: config.browser.headless,
-          slowMo: config.browser.slowMo,
-          channel: 'chrome',
-          args: [
-            '--disable-blink-features=AutomationControlled',
-            '--no-sandbox',
-            '--disable-dev-shm-usage',
-            '--disable-gpu',
-            '--lang=pt-BR',
-            '--disable-features=Translate',
-            ...(config.browser.headless ? [] : ['--window-position=-32000,-32000']),
-          ],
-        });
+        try {
+          this.browser = await chromium.launch({
+            headless: config.browser.headless,
+            slowMo: config.browser.slowMo,
+            channel: 'chrome',
+            args: [
+              '--disable-blink-features=AutomationControlled',
+              '--no-sandbox',
+              '--disable-dev-shm-usage',
+              '--disable-gpu',
+              '--lang=pt-BR',
+              '--disable-features=Translate',
+              ...(config.browser.headless ? [] : ['--window-position=-32000,-32000']),
+            ],
+          });
 
-        this.context = await this.browser.newContext({
-          viewport: { width: 1920, height: 1080 },
-          locale: 'pt-BR',
-          timezoneId: 'America/Sao_Paulo',
-          ignoreHTTPSErrors: true,
-          acceptDownloads: true,
-          userAgent:
-            'Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/120.0.0.0 Safari/537.36',
-        });
+          this.context = await this.browser.newContext({
+            viewport: { width: 1920, height: 1080 },
+            locale: 'pt-BR',
+            timezoneId: 'America/Sao_Paulo',
+            ignoreHTTPSErrors: true,
+            acceptDownloads: true,
+            userAgent:
+              'Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/120.0.0.0 Safari/537.36',
+          });
 
-        this.page = await this.context.newPage();
-        this.page.setDefaultTimeout(config.browser.timeout);
+          this.page = await this.context.newPage();
+          this.page.setDefaultTimeout(config.browser.timeout);
 
-        await this.page.addInitScript(() => {
-          Object.defineProperty(navigator, 'webdriver', { get: () => undefined });
-        });
+          await this.page.addInitScript(() => {
+            Object.defineProperty(navigator, 'webdriver', { get: () => undefined });
+          });
 
-        logger.info('Navegador iniciado com sucesso');
-        return this.page;
+          logger.info('Navegador iniciado com sucesso');
+          return this.page;
+        } catch (error) {
+          await this.close();
+          throw error;
+        }
       },
       { maxAttempts: 3, context: 'BrowserManager.init' }
     );

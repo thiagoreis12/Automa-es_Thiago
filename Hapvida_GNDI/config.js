@@ -24,6 +24,10 @@ const MESES_ALVO = process.env.HAPVIDA_MESES_ALVO
 
 const HEADLESS = process.env.HAPVIDA_HEADLESS ? process.env.HAPVIDA_HEADLESS !== 'false' : true;
 
+const PASSO_INICIAL = !/^(0|false|nao|não|no|off)$/i.test(
+  String(process.env.HAPVIDA_PASSO_INICIAL ?? 'true').trim()
+);
+
 const clinicaManager = createClinicaManager();
 const PORTAL_CLINICA_KEY = 'auto';
 function getClinica() {
@@ -47,6 +51,7 @@ module.exports = {
   SENHA,
   URL_PORTAL,
   MESES_ALVO,
+  PASSO_INICIAL,
   PASTA_SAIDA,
   HEADLESS,
   NOME_CONVENIO,

@@ -275,15 +275,16 @@ export class DemonstrativosPage extends BasePage {
       r.pendentes.push(msg);
     }
 
-    const links = frame.locator('a.btn-download-xml');
-    if (!n) {
+    const links = frame.locator('a.btn-download-xml[href]');
+    const nLinks = await links.count();
+    if (!nLinks) {
       if (!pendentes.length) logger.info(`Analise ${competencia}: nenhum demonstrativo`);
       r.vazio = true;
       return r;
     }
-    logger.info(`Analise ${competencia}: ${n} demonstrativo(s)`);
+    logger.info(`Analise ${competencia}: ${nLinks} demonstrativo(s)`);
 
-    for (let i = 0; i < n; i++) {
+    for (let i = 0; i < nLinks; i++) {
       try {
         const salvo = await this.baixarXml(this.page, links.nth(i), 'analise', `analise_${competencia}`);
         r.baixados.push(salvo);

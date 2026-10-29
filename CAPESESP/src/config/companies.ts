@@ -1,5 +1,5 @@
 import { existsSync, readFileSync } from 'fs';
-import { join } from 'path';
+import { join, resolve } from 'path';
 import { logger } from '@utils/logger.js';
 
 export interface Company {
@@ -23,7 +23,7 @@ const companiesMap = new Map<string, Company>();
 export function companiesFilePath(): string {
   const override = (process.env.COMPANIES_FILE || '').trim();
   if (override) {
-    return join(process.cwd(), override);
+    return resolve(process.cwd(), override);
   }
   return join(process.cwd(), 'companies.local.json');
 }

@@ -68,13 +68,13 @@ async function baixarProtocolo(page, context, operadoraText, protocolo, destDir)
     return;
   }
 
-  // Garante que a operadora certa segue selecionada (a página não deveria resetar entre
-  // downloads, mas o site já mostrou comportamentos assim em outras telas parecidas).
-  await select2.selectOperadora(page, selectors, operadoraText);
-  await page.locator(selectors.protocoloInput).waitFor({ state: 'visible', timeout: 8000 });
-  await page.locator(selectors.protocoloInput).fill(protocolo);
-
   try {
+    // Garante que a operadora certa segue selecionada (a página não deveria resetar entre
+    // downloads, mas o site já mostrou comportamentos assim em outras telas parecidas).
+    await select2.selectOperadora(page, selectors, operadoraText);
+    await page.locator(selectors.protocoloInput).waitFor({ state: 'visible', timeout: 8000 });
+    await page.locator(selectors.protocoloInput).fill(protocolo);
+
     await downloadUtils.clickAndDownload({
       page,
       context,

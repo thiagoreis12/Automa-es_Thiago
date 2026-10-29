@@ -123,6 +123,9 @@ class CapesespBot {
       await browserManager.screenshot(`error-${company.id}`);
       process.exitCode = 1;
     } finally {
+      if (resultados.some((r) => r.falhas.length > 0)) {
+        process.exitCode = 1;
+      }
       await browserManager.close();
       this.resumo(resultados);
     }

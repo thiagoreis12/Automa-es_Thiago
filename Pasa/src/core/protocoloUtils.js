@@ -4,7 +4,9 @@ const fs = require('fs');
 // naquele mês pode ter vários protocolos) - extrai todos, sem duplicar.
 function extractProtocolos(xmlFilePath) {
   const xml = fs.readFileSync(xmlFilePath, 'utf-8');
-  const matches = [...xml.matchAll(/<numeroProtocolo>\s*(\d+)\s*<\/numeroProtocolo>/g)];
+  const matches = [
+    ...xml.matchAll(/<(?:[\w-]+:)?numeroProtocolo>\s*(\d+)\s*<\/(?:[\w-]+:)?numeroProtocolo>/g),
+  ];
   return [...new Set(matches.map((m) => m[1]))];
 }
 

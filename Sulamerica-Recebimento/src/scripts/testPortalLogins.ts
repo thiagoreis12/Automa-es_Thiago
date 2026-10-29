@@ -23,33 +23,43 @@ async function main(): Promise<void> {
 
   try {
     for (let i = 0; i < companies.length; i++) {
-      if (i > 0) {
-        await browserManager.resetContext();
-      }
-
       const company = companies[i];
-      const page = browserManager.getPage();
-      await page.goto(config.urls.login, { waitUntil: 'domcontentloaded' });
+      try {
+        if (i > 0) {
+          await browserManager.resetContext();
+        }
 
-      const loginService = new LoginService(page);
-      const loginOk = await loginService.loginWithRetry(company, 1);
+        const page = browserManager.getPage();
+        await page.goto(config.urls.login, { waitUntil: 'domcontentloaded' });
 
-      if (!loginOk) {
-        lines.push(`${company.id}\tFALHA\tlogin rejeitado ou erro no formulário`);
-        continue;
-      }
+        const loginService = new LoginService(page);
+        const loginOk = await loginService.loginWithRetry(company, 1);
 
-      const homePage = new HomePage(page);
-      await homePage.fecharAvisos();
-      const logado = await homePage.verificarLogado();
-      const dados = logado ? await homePage.getDadosPrestador() : null;
+        if (!loginOk) {
+          lines.push(`${company.id}\tFALHA\tlogin rejeitado ou erro no formulário`);
+          continue;
+        }
 
-      if (logado && dados?.nome) {
-        lines.push(
-          `${company.id}\tOK\t${dados.nome.trim()} | código ${dados.codigo} | CNES ${dados.cnes || '-'}`
-        );
-      } else {
-        lines.push(`${company.id}\tPARCIAL\tlogin sem confirmação na home`);
+        const homePage = new HomePage(page);
+        await homePage.fecharAvisos();
+        const logado = await homePage.verificarLogado();
+        const dados = logado ? await homePage.getDadosPrestador() : null;
+
+        if (logado && dados?.nome) {
+          lines.push(
+            `${company.id}\tOK\t${dados.nome.trim()} | código ${dados.codigo} | CNES ${dados.cnes || '-'}`
+          );
+        } else {
+          lines.push(`${company.id}\tPARCIAL\tlogin sem confirmação na home`);
+        }
+      } catch (err) {
+        const msg = err instanceof Error ? err.message : String(err);
+        lines.push(`${company.id}\tFALHA\t${msg}`);
+        try {
+          await browserManager.resetContext();
+        } catch {
+          // ignora falha ao resetar contexto
+        }
       }
     }
   } finally {
