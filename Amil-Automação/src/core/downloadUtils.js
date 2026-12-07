@@ -91,8 +91,7 @@ async function downloadXmlViaAction({
   loteUrl,
   timeoutMs,
 }) {
-  fs.mkdirSync(destDir, { recursive: true });
-  const dest = path.join(destDir, filename);
+  const dest = path.join(batchedDir(destDir, filename), filename);
   const timeout = timeoutMs || config.timeouts.download;
 
   if (loteUrl) {
@@ -168,9 +167,43 @@ async function downloadViaAction(opts) {
   return downloadXmlViaAction(opts);
 }
 
-async function savePageAsPdf(page, destDir, filename) {
+// A Aleevia importa no máximo 20 PDFs / 200 XMLs por vez, então cada pasta de
+// demonstrativo é dividida em "Pasta 1", "Pasta 2"... com até esse limite de arquivos.
+const LIMITE_POR_PASTA = { '.pdf': 20, '.xml': 200 };
+
+function batchedDir(destDir, filename) {
+  const ext = path.extname(filename).toLowerCase();
+  const limite = LIMITE_POR_PASTA[ext];
+  if (!limite) {
+    fs.mkdirSync(destDir, { recursive: true });
+    return destDir;
+  }
   fs.mkdirSync(destDir, { recursive: true });
-  const dest = path.join(destDir, filename);
+  const lotes = fs
+    .readdirSync(destDir, { withFileTypes: true })
+    .filter((e) => e.isDirectory() && /^Pasta \d+$/.test(e.name))
+    .map((e) => Number(e.name.slice(6)))
+    .sort((a, b) => a - b);
+
+  // Rebaixar o mesmo arquivo substitui onde ele já está, sem duplicar.
+  for (const n of lotes) {
+    const dir = path.join(destDir, `Pasta ${n}`);
+    if (fs.existsSync(path.join(dir, filename))) return dir;
+  }
+
+  const ultimo = lotes.length ? lotes[lotes.length - 1] : 1;
+  const ultimoDir = path.join(destDir, `Pasta ${ultimo}`);
+  const ocupados = fs.existsSync(ultimoDir)
+    ? fs.readdirSync(ultimoDir).filter((f) => f.toLowerCase().endsWith(ext)).length
+    : 0;
+  const alvo = ocupados < limite ? ultimo : ultimo + 1;
+  const dir = path.join(destDir, `Pasta ${alvo}`);
+  fs.mkdirSync(dir, { recursive: true });
+  return dir;
+}
+
+async function savePageAsPdf(page, destDir, filename) {
+  const dest = path.join(batchedDir(destDir, filename), filename);
   // printBackground + A4: o frameset do SisAmil cortava o demonstrativo quando
   // page.pdf() rodava na aba principal; quem chama deve preferir uma página isolada.
   await page.pdf({
@@ -187,6 +220,7 @@ module.exports = {
   downloadViaAction,
   downloadXmlViaAction,
   savePageAsPdf,
+  batchedDir,
   operadoraDir,
   sanitizeName,
 };

@@ -12,8 +12,29 @@ do HTML5 + `--disable-blink-features=AutomationControlled`.
 
 ## O que baixa
 
-O **XML Demonstrativo de Pagamento** de cada demonstrativo listado no período
-escolhido.
+Os **dois demonstrativos em XML** (TISS):
+
+- **Demonstrativo de Pagamento** — um XML por data de pagamento → `Demonstrativo de Pagamento/Pagamento_DD-MM-AAAA.xml`
+- **Demonstrativo de Análise de Conta** — um XML por lote → `Demonstrativo de Conta/AnaliseConta_DD-MM-AAAA_lote<numero>.xml`
+
+### Modo API (padrão desde 2026-11-04)
+
+Com `USAR_API=true` (padrão) o robô só faz o login pela tela e depois baixa tudo
+pelas rotas internas do portal (as mesmas que os botões usam), sem clicar:
+
+1. `buscarDemonstrativo.htm` (periodo) → lista de pagamentos
+2. `detalharDemonstrativo.htm` → lotes de cada pagamento
+3. `downloadXMLDemonstrativoPagamento.htm` → XML do pagamento
+4. `downloadXMLDemonstrativoAnaliseConta.htm` (numeroProtocolo=`<lote>L`) → XML da análise do lote
+
+Filtra pela **data de pagamento** entre `PETROBRAS_DATA_INICIAL` e `PETROBRAS_DATA_FINAL`
+(vazia = até hoje). `USAR_API=false` volta ao fluxo antigo por cliques.
+
+### Outras clínicas (ex.: Cotrel)
+
+Cada clínica tem seu arquivo de login: `.env` (Gastro imagem) e `.env.cotrel` (Cotrel).
+Rode `rodar_cotrel.bat`, ou `set PETROBRAS_ENV_FILE=.env.cotrel` antes de `npm start`.
+Para uma nova clínica, copie `.env.cotrel` para `.env.<clinica>` e troque login, senha e `CLINICA_PASTA`.
 
 ## Como funciona o período
 

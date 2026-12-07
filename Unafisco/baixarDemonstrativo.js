@@ -57,6 +57,7 @@ const {
   COMPETENCIAS,
   PASTA_DEBUG,
   HEADLESS,
+  USAR_API, // undefined nos robôs irmãos que ainda não ligaram o modo API → fluxo por telas
   pastaDemonstrativo,
 } = require('./config.js');
 
@@ -719,6 +720,228 @@ async function processarAnaliseContas(page, pastaDestino) {
   }
 }
 
+// ---------- Modo API (USAR_API=true no config.js) ----------
+//
+// Em vez de clicar em telas/modais, chama direto os mesmos endpoints que as telas do
+// portal usam (com a sessão do login). Só XML, nos dois demonstrativos — PDF/CSV não
+// servem na plataforma. Continua SOMENTE LEITURA: só endpoints de consulta/download.
+//
+// Ao contrário do que diz o aviso antigo (AVISO_SEM_GUIAS.txt), o XML de Análise de
+// Conta TEM o detalhamento por guia/procedimento/glosa — conferido em 2026-11-03.
+
+function urlPortal(relativo) {
+  // As rotas internas ficam em "<origem>/GuiasTISS/". O URL_LOGIN pode vir como
+  // ".../GuiasTISS/", ".../GuiasTISS/Logon" ou só a raiz do portal — normaliza.
+  const u = new URL(URL_LOGIN);
+  const m = /^(.*?\/GuiasTISS)(\/|$)/i.exec(u.pathname);
+  const base = `${u.origin}${m ? m[1] : '/GuiasTISS'}/`;
+  return new URL(relativo, base).toString();
+}
+
+async function apiPost(page, relativo, dados, comoJson = false) {
+  const resp = await page.evaluate(
+    async (url, dados, comoJson) => {
+      const opts = { method: 'POST', credentials: 'include', headers: { 'X-Requested-With': 'XMLHttpRequest' } };
+      if (comoJson) {
+        opts.headers['Content-Type'] = 'application/json';
+        opts.body = JSON.stringify(dados);
+      } else {
+        const p = new URLSearchParams();
+        Object.entries(dados).forEach(([k, v]) => v !== null && v !== undefined && p.append(k, v));
+        opts.headers['Content-Type'] = 'application/x-www-form-urlencoded; charset=UTF-8';
+        opts.body = p.toString();
+      }
+      const r = await fetch(url, opts);
+      return { status: r.status, texto: await r.text() };
+    },
+    urlPortal(relativo),
+    dados,
+    comoJson
+  );
+  let json = null;
+  try {
+    json = JSON.parse(resp.texto);
+  } catch (_) {
+    // resposta não-JSON (ex.: página de erro 500)
+  }
+  if (resp.status !== 200 || json === null) {
+    throw new Error(`${relativo} respondeu status ${resp.status}${json === null ? ' (não-JSON)' : ''}`);
+  }
+  return json;
+}
+
+async function apiGetTexto(page, relativo) {
+  return page.evaluate(async (url) => {
+    const r = await fetch(url, { credentials: 'include' });
+    return { status: r.status, texto: await r.text() };
+  }, urlPortal(relativo));
+}
+
+function gravarArquivo(pasta, nome, conteudo) {
+  const destino = path.join(pasta, sanitizeNome(nome));
+  fs.writeFileSync(destino, conteudo);
+  return destino;
+}
+
+async function processarPagamentoApi(page, pastaDestino) {
+  log('');
+  log('########## Demonstrativo de Pagamento (API, XML) ##########');
+  await page.goto(urlPortal('DemonstrativoPagamento'), { waitUntil: 'networkidle2', timeout: 60000 });
+  const vm = await page.evaluate(() => {
+    const el = document.querySelector('#viewModelJSON');
+    return el ? JSON.parse(el.value) : null;
+  });
+  if (!vm || !vm.CodigoPrestador) {
+    await salvarDebug(page, 'api_pagamento_sem_prestador');
+    throw new Error('Não achei o código do prestador na tela do Demonstrativo de Pagamento.');
+  }
+
+  for (const competencia of COMPETENCIAS) {
+    if (encerrarGraciosamente) return;
+    const rotulo = competencia.label.replace('/', '-');
+    const nome = `${rotulo}_demonstrativo_pagamento.xml`;
+    if (arquivoJaBaixado(pastaDestino, `${rotulo}_`)) {
+      log(`⏭️ Pagamento ${competencia.label}: já baixado.`);
+      continue;
+    }
+    try {
+      const mm = String(competencia.mm).padStart(2, '0');
+      const pesquisar = () =>
+        apiPost(page, 'DemonstrativoPagamento/Pesquisar', {
+          codigoPrestador: vm.CodigoPrestador,
+          dataPagamento: `01/${mm}/${competencia.yyyy}`,
+          competencia: true, // texto aqui faz o portal responder 500
+          moeda: 'BRL',
+        });
+      let r = await pesquisar();
+      // Alguns portais (ex.: Assefaz) limitam consultas: "Há várias solicitações em
+      // andamento atualmente. Aguarde '1' minuto(s)..." — espera o tempo pedido e repete.
+      for (let tentativa = 1; tentativa <= 3 && r.HasError && /aguarde/i.test(r.Message || ''); tentativa++) {
+        const minutos = Number((/(\d+)'?\s*minuto/i.exec(r.Message) || [])[1] || 1);
+        log(`⏳ Pagamento ${competencia.label}: portal pediu para aguardar ${minutos} min (tentativa ${tentativa}/3)...`);
+        await sleep(minutos * 60000 + 5000);
+        if (encerrarGraciosamente) return;
+        r = await pesquisar();
+      }
+      const qtd = (r.Demonstrativos && r.Demonstrativos.pagamentos && r.Demonstrativos.pagamentos.length) || 0;
+      if (r.HasError || !qtd || !r.Guid) {
+        if (/n[aã]o existem pagamentos/i.test(r.Message || '') || (!r.HasError && !qtd)) {
+          log(`ℹ️ Pagamento ${competencia.label}: sem pagamentos no período.`);
+        } else {
+          log(`⚠️ Pagamento ${competencia.label}: portal retornou erro: ${r.Message}`);
+          FALHAS.push(`Pagamento ${competencia.label} (${r.Message})`);
+        }
+        continue;
+      }
+
+      const x = await apiGetTexto(page, `DemonstrativoPagamento/DownloadXmlPagamento?id=${encodeURIComponent(r.Guid)}`);
+      let xml = x.status === 200 && /mensagemTISS/i.test(x.texto.slice(0, 1000)) ? x.texto : null;
+      if (!xml) {
+        const alt = await apiPost(page, 'DemonstrativoPagamento/XmlPagamento', { id: r.Guid });
+        xml = alt && alt.xml && /mensagemTISS/i.test(alt.xml) ? alt.xml : null;
+      }
+      if (!xml) {
+        log(`⚠️ Pagamento ${competencia.label}: o portal não devolveu o XML.`);
+        FALHAS.push(`Pagamento ${competencia.label} (XML vazio)`);
+        continue;
+      }
+      const destino = gravarArquivo(pastaDestino, nome, xml);
+      log(`✅ Pagamento ${competencia.label} (${qtd} pagamento(s)): ${destino}`);
+    } catch (err) {
+      log(`❌ Pagamento ${competencia.label}: ${err.message}`);
+      FALHAS.push(`Pagamento ${competencia.label} (${err.message})`);
+    }
+  }
+}
+
+async function processarAnaliseContasApi(page, pastaDestino) {
+  log('');
+  log('########## Demonstrativo de Análise de Contas (API, XML) ##########');
+  // O aviso antigo dizia que o XML não tinha guias — não vale para o XML da API.
+  const avisoAntigo = path.join(pastaDestino, 'AVISO_SEM_GUIAS.txt');
+  if (fs.existsSync(avisoAntigo)) fs.unlinkSync(avisoAntigo);
+
+  await page.goto(urlPortal('Relatorios/ViewRelatorioServicos'), { waitUntil: 'networkidle2', timeout: 60000 });
+  await page.waitForFunction(() => window.viewModel && window.viewModel.filtro, { timeout: 30000 }).catch(() => {});
+  const filtro = await page.evaluate(() => (window.viewModel && viewModel.filtro ? viewModel.filtro.getModel() : null));
+  if (!filtro) {
+    await salvarDebug(page, 'api_analise_sem_filtro');
+    throw new Error('Tela do Relatório de Faturas não carregou o filtro.');
+  }
+
+  let ini = COMPETENCIAS[0];
+  const fim = COMPETENCIAS[COMPETENCIAS.length - 1];
+  const fmt = (c) => `${String(c.mm).padStart(2, '0')}/${c.yyyy}`;
+  const buscar = (de) =>
+    apiPost(page, 'Relatorios/GetFaturasServicosByEntidade', { ...filtro, competenciaIni: fmt(de), competenciaFim: fmt(fim) });
+  let r = await buscar(ini);
+  // Alguns portais limitam o início da busca e respondem só um texto, ex.:
+  // "Somente é permitada a pesquisa de faturas com competência a partir de 11/2025."
+  if (typeof r === 'string') {
+    const minimo = /a partir de (\d{2})\/(\d{4})/i.exec(r);
+    if (!minimo) throw new Error(`Relatório de Faturas: ${r}`);
+    ini = { mm: Number(minimo[1]), yyyy: Number(minimo[2]) };
+    if (ini.yyyy * 12 + ini.mm > fim.yyyy * 12 + fim.mm) {
+      log(`ℹ️ O portal só permite pesquisar faturas a partir de ${fmt(ini)} — nada no período configurado.`);
+      return;
+    }
+    log(`ℹ️ O portal só permite pesquisar faturas a partir de ${fmt(ini)} — ajustando o início.`);
+    r = await buscar(ini);
+  }
+  const faturas = (r && r.Faturas) || [];
+  log(`📊 ${faturas.length} fatura(s) entre ${fmt(ini)} e ${fmt(fim)}.`);
+
+  for (const fatura of faturas) {
+    if (encerrarGraciosamente) return;
+    const cod = fatura.Chave;
+    const comp = String(fatura.DataCompetencia || 'sem-competencia').replace('/', '-');
+    if (!isForceRedownload() && fs.readdirSync(pastaDestino).some((f) => f.includes(`fatura${cod}_`))) {
+      log(`⏭️ Fatura ${cod}: já baixada.`);
+      continue;
+    }
+    try {
+      const rp = await apiPost(page, 'Relatorios/GetProcolosFatura', { codigoFatura: cod });
+      const protocolos = (rp && rp.protocolos) || [];
+      if (protocolos.length === 0) {
+        log(`ℹ️ Fatura ${cod} (${fatura.DataCompetencia}): sem protocolo — nada a baixar.`);
+        continue;
+      }
+      for (const prot of protocolos) {
+        if (String(prot).trim() === '0') {
+          log(`ℹ️ Fatura ${cod} (${fatura.DataCompetencia}): protocolo 0 (sem protocolo TISS) — o portal não gera XML com guias, pulando.`);
+          continue;
+        }
+        const arq = await apiPost(
+          page,
+          'Relatorios/DownloadXmlServico',
+          { CodigoFatura: cod, CodigoPrestador: fatura.CodigoEntidade, TipoPrestador: fatura.TipoEntidade, Protocolo: prot },
+          true
+        );
+        if (!arq || !arq.file) throw new Error(`protocolo ${prot}: resposta sem arquivo`);
+        const xmls = new AdmZip(Buffer.from(arq.file, 'base64'))
+          .getEntries()
+          .filter((e) => !e.isDirectory && /\.xml$/i.test(e.entryName));
+        if (xmls.length === 0) throw new Error(`protocolo ${prot}: zip sem XML`);
+        xmls.forEach((e, i) => {
+          const conteudo = e.getData().toString('utf8');
+          if (!/<ans:relacaoGuias>/i.test(conteudo)) {
+            // XML só com mensagem de erro do portal (ex.: glosa 1412) — não serve para a plataforma.
+            const motivo = (/<ans:descricaoGlosa>([^<]*)/i.exec(conteudo) || [])[1] || 'sem guias';
+            log(`⚠️ Fatura ${cod} protocolo ${prot}: XML sem guias, não salvo (${motivo.trim()}).`);
+            return;
+          }
+          const sufixo = xmls.length > 1 ? `_${i + 1}` : '';
+          const destino = gravarArquivo(pastaDestino, `${comp}_fatura${cod}_protocolo${prot}_analise_conta${sufixo}.xml`, e.getData());
+          log(`✅ Fatura ${cod} (${fatura.DataCompetencia}) protocolo ${prot}: ${destino}`);
+        });
+      }
+    } catch (err) {
+      log(`❌ Fatura ${cod}: ${err.message}`);
+      FALHAS.push(`Análise Contas fatura ${cod} (${err.message})`);
+    }
+  }
+}
+
 // ---------- Browser / execução ----------
 
 async function criarBrowser(pastaDownload, headless) {
@@ -816,6 +1039,18 @@ async function executarAutomacao() {
     const sessao = await abrirSessaoLogada(pastaPagamento);
     browser = sessao.browser;
     const page = sessao.page;
+
+    if (USAR_API) {
+      log('🔌 Modo API: baixando só os XML pelas chamadas internas do portal.');
+      try {
+        await processarPagamentoApi(page, pastaPagamento);
+      } catch (err) {
+        log(`❌ Demonstrativo de Pagamento (API): ${err.message}`);
+        FALHAS.push(`Pagamento API (fatal: ${err.message})`);
+      }
+      if (!encerrarGraciosamente) await processarAnaliseContasApi(page, pastaAnaliseContas);
+      return;
+    }
 
     await processarDemonstrativoPagamento(page, pastaPagamento);
 

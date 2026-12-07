@@ -64,6 +64,9 @@ const COMPETENCIAS = gerarCompetencias(COMPETENCIA_INICIAL, COMPETENCIA_FINAL);
 const PASTA_BASE = process.env.PASTA_SAIDA || resolveDownloadsRoot(__dirname);
 const PASTA_DEBUG = path.join(__dirname, 'debug');
 const HEADLESS = process.env.ROBO_HEADLESS ? process.env.ROBO_HEADLESS !== 'false' : true;
+// true = baixa os XML pelas chamadas internas do portal (sem clicar em telas/modais).
+// USAR_API=false no .env volta ao fluxo antigo por telas.
+const USAR_API = (process.env.USAR_API ?? 'true').trim().toLowerCase() !== 'false';
 
 const { createClinicaManager, applyClinicaFromPortal } = require(path.join(__dirname, '..', 'lib', 'clinicaPortal.js'));
 const clinicaManager = createClinicaManager();
@@ -94,5 +97,6 @@ module.exports = {
   PASTA_BASE,
   PASTA_DEBUG,
   HEADLESS,
+  USAR_API,
   pastaDemonstrativo,
 };

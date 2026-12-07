@@ -12,6 +12,20 @@ import { DemonstrativoPagamentoPage } from '@pages/DemonstrativoPagamentoPage.js
 import { logger, logHeader, logSection, logSuccess, logEtapa } from '@utils/logger.js';
 import { getCompanyArg, isInteractive } from '@utils/cli.js';
 import { showCompanyMenu } from '@utils/menu.js';
+import { sanitizeForFilename } from '@utils/sanitize.js';
+import { FacilApiService } from '@services/FacilApiService.js';
+import type { Page } from 'playwright';
+import * as path from 'path';
+import { createRequire } from 'module';
+
+const require = createRequire(import.meta.url);
+const clinicaDownloads = require(path.join(process.cwd(), '..', 'lib', 'clinicaDownloads.js'));
+const CONVENIO = 'Funcesp Vivest';
+
+/** true (padrão) = baixa os XML pela API do portal; USAR_API=false volta ao fluxo antigo por telas. */
+function usarApi(): boolean {
+  return (process.env.USAR_API ?? 'true').trim().toLowerCase() !== 'false';
+}
 
 class FuncespVivestBot {
   async run(): Promise<void> {
@@ -80,6 +94,11 @@ class FuncespVivestBot {
         return;
       }
 
+      if (usarApi()) {
+        await this.baixarViaApi(page, company);
+        return;
+      }
+
       logEtapa(2, TOTAL_ETAPAS, `Navegando ate Demonstrativo de Pagamento — ${company.name}`);
       const demoPage = new DemonstrativoPagamentoPage(page);
       await demoPage.navigateFromHome();
@@ -108,6 +127,47 @@ class FuncespVivestBot {
       await browserManager.screenshot(`error-${company.id}`);
     } finally {
       await browserManager.close();
+    }
+  }
+
+  /** Mesmo formato da Real Grandeza: Pagamento + Análise de Conta, só XML, pela API do portal. */
+  private async baixarViaApi(page: Page, company: Company): Promise<void> {
+    const competencias = getMonthlyCompetencias();
+    logger.info(`Competencias: ${competencias.map((c) => c.label).join(', ')}`);
+
+    const { clinica, subclinica } = clinicaDownloads.resolveEmpresa(sanitizeForFilename(company.name));
+    const pastaPagamento = process.env.DOWNLOADS_DIR?.trim()
+      ? path.join(config.paths.downloads, 'Pagamento', sanitizeForFilename(company.name))
+      : clinicaDownloads.pathDemonstrativoPagamento(clinica, CONVENIO, subclinica);
+    const pastaConta = process.env.DOWNLOADS_DIR?.trim()
+      ? path.join(config.paths.downloads, 'Conta', sanitizeForFilename(company.name))
+      : clinicaDownloads.pathDemonstrativoConta(clinica, CONVENIO, subclinica);
+
+    const api = new FacilApiService(page, config.urls.login);
+
+    logEtapa(2, 3, `Demonstrativo de Pagamento (XML, API) — ${company.name}`);
+    try {
+      const n = await api.baixarPagamentos(competencias, pastaPagamento);
+      logger.info(`${company.name}: ${n} XML(s) de pagamento baixados`);
+    } catch (error) {
+      const msg = error instanceof Error ? error.message : String(error);
+      logger.error(`Demonstrativo de Pagamento: ${msg}`);
+      api.falhas.push(`Pagamento (fatal: ${msg})`);
+    }
+
+    logEtapa(3, 3, `Demonstrativo de Analise de Conta (XML, API) — ${company.name}`);
+    try {
+      const n = await api.baixarAnalisesConta(competencias, pastaConta);
+      logger.info(`${company.name}: ${n} XML(s) de analise de conta baixados`);
+    } catch (error) {
+      const msg = error instanceof Error ? error.message : String(error);
+      logger.error(`Demonstrativo de Analise de Conta: ${msg}`);
+      api.falhas.push(`Analise de Conta (fatal: ${msg})`);
+    }
+
+    if (api.falhas.length) {
+      logger.warn(`${company.name}: ${api.falhas.length} falha(s): ${api.falhas.join(' | ')}`);
+      process.exitCode = 1;
     }
   }
 }

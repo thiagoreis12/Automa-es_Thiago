@@ -1,5 +1,7 @@
 # Assefaz — Demonstrativo de Pagamento + Análise de Contas
 
+> **Modo API (padrão desde 2026-11-04):** baixa só XML, os dois demonstrativos — Pagamento (`MM-AAAA_demonstrativo_pagamento.xml`) e Análise de Conta (`MM-AAAA_fatura<cod>_protocolo<prot>_analise_conta.xml`) — pelas rotas internas do portal Fácil Informática, mesmo formato da Real Grandeza (ver `../RealGrandeza/README.md`). O XML de Análise de Conta tem as guias (o antigo aviso "sem guias" não vale mais). Faturas com protocolo 0 são puladas (o portal só devolve erro). `USAR_API=false` no `.env` volta ao fluxo antigo por telas.
+
 Automação para o **Portal Assefaz** (GuiasTISS — Fácil Informática WebPlan).
 
 Portal: https://novowebplanassefaz.facilinformatica.com.br/GuiasTISS/

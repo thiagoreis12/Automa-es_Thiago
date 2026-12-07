@@ -35,6 +35,9 @@ const {
   URL_LOGIN,
   PERIODOS_DISPONIVEIS,
   DATA_INICIAL,
+  DATA_FINAL,
+  USAR_API,
+  ENV_FILE,
   PASTA_DEBUG,
   HEADLESS,
 } = require('./config.js');
@@ -894,6 +897,190 @@ async function executarReparoLotes(numerosLote) {
   }
 }
 
+// ---------- Modo API (rotas internas do portal, sem clicar nas telas) ----------
+//
+// Rotas (mesmas que os formulários da tela usam, com a sessão logada):
+//   POST buscarDemonstrativo.htm {periodo}                       → HTML com um <form> por pagamento
+//   POST detalharDemonstrativo.htm {codigoEmpresa, periodo, controle, dataPagamento, dataLimite}
+//                                                                  → HTML com os lotes (numerolote)
+//   POST downloadXMLDemonstrativoPagamento.htm {periodo, codigoEmpresa, dataPagamento, dataLimite, dataTransacao}
+//                                                                  → XML Demonstrativo de Pagamento
+//   POST downloadXMLDemonstrativoAnaliseConta.htm {periodo, codigoEmpresa, dataLimite, dataTransacao, numeroProtocolo: <lote>L}
+//                                                                  → XML Demonstrativo de Análise de Conta do lote
+
+const URL_DEMONSTRATIVO = 'https://portaltiss.saudepetrobras.com.br/conectividade/prestador/demonstrativo/';
+
+async function apiPostPortal(page, rota, dados) {
+  const r = await page.evaluate(
+    async (url, corpo) => {
+      const resp = await fetch(url, {
+        method: 'POST',
+        credentials: 'include',
+        headers: { 'Content-Type': 'application/x-www-form-urlencoded; charset=UTF-8' },
+        body: new URLSearchParams(corpo).toString(),
+      });
+      const bytes = new Uint8Array(await resp.arrayBuffer());
+      let bin = '';
+      for (let i = 0; i < bytes.length; i += 0x8000) bin += String.fromCharCode(...bytes.subarray(i, i + 0x8000));
+      return { status: resp.status, b64: btoa(bin) };
+    },
+    URL_DEMONSTRATIVO + rota,
+    dados
+  );
+  return { status: r.status, buf: Buffer.from(r.b64, 'base64') };
+}
+
+function bufferEhXmlTiss(buf) {
+  if (!buf || buf.length < TAMANHO_MINIMO_XML) return false;
+  const t = buf.toString('latin1');
+  return /^\s*<\?xml/i.test(t) && /mensagemTISS/i.test(t) && /<\/(?:ans:)?mensagemTISS>\s*$/i.test(t);
+}
+
+function dataBr(texto) {
+  const m = /^(\d{2})\/(\d{2})\/(\d{4})$/.exec((texto || '').trim());
+  return m ? new Date(Number(m[3]), Number(m[2]) - 1, Number(m[1])) : null;
+}
+
+function hojeBr() {
+  const d = new Date();
+  return `${String(d.getDate()).padStart(2, '0')}/${String(d.getMonth() + 1).padStart(2, '0')}/${d.getFullYear()}`;
+}
+
+function gravarXmlAtomico(destino, buf) {
+  const tmp = `${destino}.tmp`;
+  fs.writeFileSync(tmp, buf);
+  fs.renameSync(tmp, destino);
+}
+
+/** Baixa um XML com até MAX_TENTATIVAS_DOWNLOAD tentativas; devolve o buffer ou null. */
+async function baixarXmlApi(page, rota, dados, rotulo) {
+  let ultimo = '';
+  for (let t = 1; t <= MAX_TENTATIVAS_DOWNLOAD; t++) {
+    if (t > 1) {
+      log(`   🔁 Retry ${t}/${MAX_TENTATIVAS_DOWNLOAD} — ${rotulo} ...`);
+      await sleep(1500 * t);
+    }
+    try {
+      const r = await apiPostPortal(page, rota, dados);
+      if (r.status === 200 && bufferEhXmlTiss(r.buf)) return r.buf;
+      const html = /<html/i.test(r.buf.toString('latin1', 0, 400));
+      ultimo = `HTTP ${r.status}, ${r.buf.length} bytes${html ? ' (página HTML, não XML)' : ''}`;
+    } catch (err) {
+      ultimo = err.message;
+    }
+  }
+  log(`   ⚠️ ${rotulo}: não veio XML válido (${ultimo}).`);
+  return null;
+}
+
+async function executarViaApi(page, pastaPagamento, pastaAnalise, dias) {
+  const forcar = isForceRedownload();
+  await page.goto(URL_DEMONSTRATIVO + 'buscarDemonstrativo.htm', { waitUntil: 'networkidle2', timeout: 60000 });
+
+  log(`🔎 [API] Listando pagamentos dos últimos ${dias} dias ...`);
+  const lista = await apiPostPortal(page, 'buscarDemonstrativo.htm', { periodo: String(dias) });
+  const html = lista.buf.toString('latin1');
+  if (lista.status !== 200 || !/<form|<table/i.test(html)) {
+    throw new Error(`Lista de demonstrativos não carregou (HTTP ${lista.status}).`);
+  }
+
+  const pagamentos = [];
+  for (const m of html.matchAll(/<form[^>]*id="formularioDetalharDemonstrativo_[^"]*"[\s\S]*?<\/form>/gi)) {
+    const campos = {};
+    for (const i of m[0].matchAll(/<input[^>]*>/gi)) {
+      const nome = /name="([^"]+)"/i.exec(i[0]);
+      const valor = /value="([^"]*)"/i.exec(i[0]);
+      if (nome) campos[nome[1]] = valor ? valor[1] : '';
+    }
+    if (campos.controle && campos.dataPagamento) pagamentos.push(campos);
+  }
+
+  const noPeriodo = pagamentos.filter((p) => {
+    const d = dataBr(p.dataPagamento);
+    if (!d) return false;
+    if (DATA_INICIAL && d < DATA_INICIAL) return false;
+    if (DATA_FINAL && d > DATA_FINAL) return false;
+    return true;
+  });
+  log(
+    `📊 [API] ${pagamentos.length} pagamento(s) na lista; ${noPeriodo.length} no período` +
+      ` (${noPeriodo.map((p) => p.dataPagamento).join(', ') || 'nenhum'}).`
+  );
+
+  const dataTransacao = hojeBr();
+  let totalPag = 0;
+  let totalAnalise = 0;
+
+  for (const p of noPeriodo) {
+    if (encerrarGraciosamente) return;
+    const rotuloData = p.dataPagamento.replace(/\//g, '-');
+    const periodo = p.periodo || String(dias);
+    const codigoEmpresa = p.codigoEmpresa || USUARIO;
+    log(`➡️ Pagamento de ${p.dataPagamento} (controle ${p.controle}) ...`);
+
+    // Detalhe: abre o demonstrativo no servidor (contexto da sessão) e traz os lotes.
+    const det = await apiPostPortal(page, 'detalharDemonstrativo.htm', {
+      codigoEmpresa,
+      periodo,
+      controle: p.controle,
+      dataPagamento: p.dataPagamento,
+      dataLimite: p.dataLimite || '',
+    });
+    const lotes = [...new Set([...det.buf.toString('latin1').matchAll(/numerolote="(\d+)"/gi)].map((m) => m[1]))];
+    log(`   📦 ${lotes.length} lote(s).`);
+
+    const base = { periodo, codigoEmpresa, dataLimite: p.dataLimite || '', dataTransacao };
+
+    // Demonstrativo de Pagamento
+    const destPag = path.join(pastaPagamento, `Pagamento_${rotuloData}.xml`);
+    if (!forcar && xmlDemonstrativoValido(destPag)) {
+      log(`   ⏭️ Pagamento já baixado: ${path.basename(destPag)}`);
+    } else {
+      const buf = await baixarXmlApi(
+        page,
+        'downloadXMLDemonstrativoPagamento.htm',
+        { ...base, dataPagamento: p.dataPagamento },
+        `pagamento ${p.dataPagamento}`
+      );
+      if (buf) {
+        gravarXmlAtomico(destPag, buf);
+        totalPag++;
+        log(`   ✅ Pagamento: ${path.basename(destPag)}`);
+      } else {
+        FALHAS.push(`pagamento ${p.dataPagamento} (XML)`);
+      }
+    }
+
+    // Demonstrativo de Análise de Conta — um XML por lote
+    let okLotes = 0;
+    for (const lote of lotes) {
+      if (encerrarGraciosamente) return;
+      const destAn = path.join(pastaAnalise, `AnaliseConta_${rotuloData}_lote${lote}.xml`);
+      if (!forcar && xmlDemonstrativoValido(destAn)) {
+        okLotes++;
+        continue;
+      }
+      const buf = await baixarXmlApi(
+        page,
+        'downloadXMLDemonstrativoAnaliseConta.htm',
+        { ...base, numeroProtocolo: `${lote}L` },
+        `análise lote ${lote}`
+      );
+      if (buf) {
+        gravarXmlAtomico(destAn, buf);
+        totalAnalise++;
+        okLotes++;
+      } else {
+        FALHAS.push(`pagamento ${p.dataPagamento} lote ${lote} (análise XML)`);
+      }
+      await sleep(250);
+    }
+    log(`   ✅ Análise de conta: ${okLotes}/${lotes.length} lote(s) em XML.`);
+  }
+
+  log(`📥 [API] Gravados agora: ${totalPag} pagamento(s), ${totalAnalise} análise(s) de conta.`);
+}
+
 // ---------- Browser / execução ----------
 
 async function criarBrowser(pastaDownload, headless) {
@@ -1003,6 +1190,11 @@ async function executarAutomacao() {
 
     limparOrfaosXmlVazios(pastaAnalise);
 
+    if (USAR_API) {
+      await executarViaApi(page, pastaSaida, pastaAnalise, dias);
+      return;
+    }
+
     await abrirDemonstrativoTiss(page);
     await selecionarPeriodoEBuscar(page, dias);
     await baixarTodosDemonstrativos(page, pastaSaida, pastaAnalise, periodoLabel, dias);
@@ -1022,7 +1214,8 @@ process.on('SIGTERM', () => gracefulShutdown('SIGTERM'));
 
 (async () => {
   const lotesReparo = parseLotesReparoArgv();
-  log('🚀 Iniciando automação Petrobras — Demonstrativo TISS');
+  log('🚀 Iniciando automação Petrobras — Demonstrativo TISS (Pagamento + Análise de Conta, XML)');
+  log(`🔐 Config: ${ENV_FILE} | Modo: ${USAR_API ? 'API (rotas internas)' : 'telas (cliques)'}`);
   log(`📁 Pagamento: ${getPastaSaida()}`);
   log(`📁 Análise: ${getPastaAnalise()}`);
   log(`📅 Período: ${calcularPeriodoDias()} dias`);

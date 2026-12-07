@@ -16,27 +16,26 @@ invisível, cai automaticamente para uma **janela real do Chrome minimizada** (f
 da área visível da tela). Usa o mesmo disfarce das outras automações da família:
 `navigator.webdriver` mascarado + `--disable-blink-features=AutomationControlled`.
 
-## O que baixa
+## O que baixa (somente XML)
 
-1. **Demonstrativo de Pagamento** — um XML por competência (mês/ano), via
-   Relatórios > Demonstrativo de Pagamento.
-2. **Demonstrativo de Análise de Contas** — um XML por fatura, via Menu > Faturas >
-   item de relatório (filtra o período inteiro de uma vez, diferente do
-   Demonstrativo de Pagamento que é mês a mês).
+Desde 2026-11-03 a Real Grandeza roda em **modo API** (`USAR_API=true`, padrão no
+`config.js`): depois do login, o robô chama direto as rotas internas que as telas do
+portal usam — sem clicar em telas/modais. Só XML; PDF/CSV não servem na plataforma.
 
-### ⚠️ Sobre o Demonstrativo de Análise de Contas: não tem Guias
+1. **Demonstrativo de Pagamento** — um XML por competência:
+   `DemonstrativoPagamento/Pesquisar` → `DownloadXmlPagamento?id=<guid>`.
+   Arquivo: `MM-AAAA_demonstrativo_pagamento.xml`.
+2. **Demonstrativo de Análise de Conta** — um XML por fatura/protocolo do período:
+   `Relatorios/GetFaturasServicosByEntidade` → `GetProcolosFatura` →
+   `DownloadXmlServico` (zip, o robô extrai o XML).
+   Arquivo: `MM-AAAA_fatura<cod>_protocolo<prot>_analise_conta.xml`.
 
-Confirmado em teste ao vivo: o XML exportado desse relatório **não contém o
-detalhamento por Guia** — só um cabeçalho/resumo da transação (às vezes com uma
-mensagem de glosa relacionada à versão do padrão TISS, tipo "Versao do padrao TISS
-deve ser igual ou superior a versao 4.01.00"). Isso é uma **limitação do próprio
-portal**, testada e confirmada diretamente — não é um arquivo baixado incompleto
-nem um erro do robô.
+O XML de Análise de Conta **tem** o detalhamento por guia, procedimento, valor
+liberado e glosa (conferido em 2026-11-03). O antigo aviso `AVISO_SEM_GUIAS.txt` estava
+errado; o modo API apaga esse arquivo se ele existir.
 
-Por isso o robô cria automaticamente um arquivo `AVISO_SEM_GUIAS.txt` dentro da
-pasta `Demonstrativo de Análise de Contas`, e também avisa isso no log toda vez que
-processa esse tipo. Se precisar do detalhamento por Guia, use o Demonstrativo de
-Pagamento.
+`USAR_API=false` no `.env` volta ao fluxo antigo por telas (descrito abaixo). Assefaz e
+Unafisco ainda usam o fluxo por telas (o config deles não tem `USAR_API`).
 
 ## Configuração
 

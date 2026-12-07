@@ -1,6 +1,9 @@
 // Configuração Petrobras — Portal TISS (Extrato > Demonstrativo TISS)
 const path = require('path');
-require('dotenv').config({ path: path.join(__dirname, '.env') });
+// PETROBRAS_ENV_FILE=.env.cotrel (ou outro) roda com o login/pasta de outra clínica,
+// sem mexer no .env principal. Sem a variável, usa o .env.
+const ENV_FILE = (process.env.PETROBRAS_ENV_FILE || '.env').trim();
+require('dotenv').config({ path: path.isAbsolute(ENV_FILE) ? ENV_FILE : path.join(__dirname, ENV_FILE) });
 
 const USUARIO = process.env.PETROBRAS_USUARIO || '';
 const SENHA = process.env.PETROBRAS_SENHA || '';
@@ -29,6 +32,15 @@ function parseData(dataTexto, nomeCampo) {
 }
 
 const DATA_INICIAL = process.env.PETROBRAS_DATA_INICIAL ? parseData(process.env.PETROBRAS_DATA_INICIAL, 'PETROBRAS_DATA_INICIAL') : null;
+// Opcional: só baixa pagamentos com data de pagamento até esta data (DD/MM/YYYY).
+const DATA_FINAL = process.env.PETROBRAS_DATA_FINAL ? parseData(process.env.PETROBRAS_DATA_FINAL, 'PETROBRAS_DATA_FINAL') : null;
+if (DATA_INICIAL && DATA_FINAL && DATA_INICIAL > DATA_FINAL) {
+  throw new Error('PETROBRAS_DATA_INICIAL não pode ser depois de PETROBRAS_DATA_FINAL.');
+}
+
+// true (padrão) = baixa os XML direto pelas rotas internas do portal (sem clicar nas telas).
+// false = fluxo antigo, clicando lupa → lote → botão XML.
+const USAR_API = (process.env.USAR_API ?? 'true').trim().toLowerCase() !== 'false';
 
 // Pasta externa: Arquivos_Dowloads_Clínicas/{Clínica}/Petrobras/… (lib/clinicaDownloads.js)
 const {
@@ -105,6 +117,9 @@ module.exports = {
   URL_LOGIN,
   PERIODOS_DISPONIVEIS,
   DATA_INICIAL,
+  DATA_FINAL,
+  USAR_API,
+  ENV_FILE,
   PASTA_DEBUG,
   HEADLESS,
 };

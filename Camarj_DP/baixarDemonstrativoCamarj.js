@@ -200,11 +200,144 @@ function gravarXml(buf, pasta, base) {
   return arquivos.map((a) => a.destino);
 }
 
+// ---------- Demonstrativo de Conta Médica (Análise de Conta) — XML via API ----------
+//
+// Mesmas chamadas que a tela "Demonstrativo de Conta Médica" faz:
+//   api/Demonstrativo/ExtratoPagamentoCm      → meses de referência (mes_ano_ref "MM/AAAA")
+//   api/Demonstrativo/DemonstrativoPagamentoCm1 → HTML com os lotes (num_grd) do mês
+//   Demonstrativos/DownloadXML?tipo=C&paramPesquisa=<lote> → zip com o XML DEMONSTRATIVO_ANALISE_CONTA
+// Somente leitura: nenhuma dessas rotas grava nada no portal.
+
+async function abrirDemonstrativoConta(page) {
+  await fecharComunicados(page);
+  await page.evaluate(() => {
+    const a = document.querySelector('a[data-href*="DemonstrativoContaMedica"]');
+    if (window.jQuery) window.jQuery(a).trigger('click');
+    else a.click();
+  });
+  await page.waitForSelector('#codPrestador', { timeout: 60000 });
+  await sleep(2000);
+  await fecharComunicados(page);
+}
+
+async function listarMesesConta(page) {
+  return page.evaluate(async () => {
+    const dados = { codPrestador: jQuery('#codPrestador').val(), codOperadora: jQuery('#codOperadora').val() };
+    const meses = await jQuery.ajax({
+      url: 'https://camarj.topsaude.com.br:443/api/APICredenciado/api/Demonstrativo/ExtratoPagamentoCm',
+      type: 'POST',
+      dataType: 'json',
+      data: JSON.stringify(dados),
+    });
+    return (meses || []).map((m) => m.mes_ano_ref);
+  });
+}
+
+async function listarLotesConta(page, mesAnoRef) {
+  return page.evaluate(async (mesAnoRef) => {
+    const dados = {
+      codPrestador: jQuery('#codPrestador').val(),
+      codOperadora: jQuery('#codOperadora').val(),
+      mesAnoRef: '01/' + mesAnoRef,
+    };
+    const html = await jQuery.ajax({
+      url: 'https://camarj.topsaude.com.br:443/api/APICredenciado/api/Demonstrativo/DemonstrativoPagamentoCm1',
+      type: 'POST',
+      dataType: 'html',
+      data: JSON.stringify(dados),
+    });
+    const div = document.createElement('div');
+    div.innerHTML = html || '';
+    return [...new Set([...div.querySelectorAll('a')].map((a) => a.textContent.trim()).filter(Boolean))];
+  }, mesAnoRef);
+}
+
+async function baixarXmlConta(page, lote) {
+  return page.evaluate(async (lote) => {
+    const url = new URL(
+      `../Demonstrativos/DownloadXML?tipo=C&ansOperadora=${operadora.num_operadora_ans}&paramPesquisa=${lote}`,
+      location.href
+    ).href;
+    const r = await fetch(url, { credentials: 'include' });
+    const bytes = new Uint8Array(await r.arrayBuffer());
+    let bin = '';
+    for (let i = 0; i < bytes.length; i += 0x8000) bin += String.fromCharCode(...bytes.subarray(i, i + 0x8000));
+    return { status: r.status, base64: btoa(bin) };
+  }, lote);
+}
+
+// true se o XML (ou algum XML do zip) traz guias — XML só com erro/cabeçalho não serve para a plataforma.
+function temGuias(buf) {
+  const textos =
+    buf.slice(0, 2).toString() === 'PK'
+      ? new AdmZip(buf).getEntries().filter((e) => !e.isDirectory).map((e) => e.getData().toString('utf8'))
+      : [buf.toString('utf8')];
+  return textos.some((t) => /<(ans:)?relacaoGuias>/i.test(t));
+}
+
+async function processarAnaliseConta(page, pasta, resumo) {
+  log('');
+  log('— Demonstrativo de Conta Médica (Análise de Conta) —');
+  log(`Pasta de saída: ${pasta}`);
+  fs.mkdirSync(pasta, { recursive: true });
+  await abrirDemonstrativoConta(page);
+
+  const meses = await listarMesesConta(page);
+  const alvo = meses
+    .filter((m) => cfg.competenciaNoPeriodo(`01/${m}`))
+    .sort((a, b) => a.slice(3) + a.slice(0, 2) < b.slice(3) + b.slice(0, 2) ? -1 : 1);
+  log(`Meses de Conta Médica no portal dentro do período: ${alvo.join(', ') || 'nenhum'}`);
+
+  for (const mes of alvo) {
+    let lotes = [];
+    try {
+      lotes = await listarLotesConta(page, mes);
+    } catch (e) {
+      log(`  ${mes}: erro ao listar lotes — ${e.message || e.statusText || e}`);
+      resumo.erros.push(`Conta ${mes}: listar lotes`);
+      continue;
+    }
+    log(`${mes}: ${lotes.length} lote(s) — ${lotes.join(', ')}`);
+
+    for (const lote of lotes) {
+      const base = `DC_Camarj_${mes.replace('/', '-')}_lote${lote}`;
+      if (jaBaixado(pasta, base) && !isForceRedownload()) {
+        log(`  Lote ${lote}: já baixado, pulando`);
+        resumo.pulados++;
+        continue;
+      }
+      try {
+        const r = await baixarXmlConta(page, lote);
+        const buf = Buffer.from(r.base64, 'base64');
+        const texto = buf.slice(0, 600).toString('utf8');
+        if (r.status !== 200 || /<RetornoErro>|<!DOCTYPE html/i.test(texto)) {
+          const motivo = (/SoapException:\s*([^\n<]+)/.exec(texto) || [])[1] || `HTTP ${r.status}`;
+          log(`  Lote ${lote}: portal não gerou o XML — ${motivo.trim()}`);
+          resumo.erros.push(`Conta ${mes} lote ${lote}: ${motivo.trim()}`);
+          continue;
+        }
+        if (!temGuias(buf)) {
+          log(`  Lote ${lote}: XML sem guias, não salvo`);
+          continue;
+        }
+        for (const f of gravarXml(buf, pasta, base)) {
+          log(`  Arquivo salvo: ${f}`);
+          resumo.salvos++;
+        }
+      } catch (e) {
+        log(`  Lote ${lote}: erro — ${e.message}`);
+        resumo.erros.push(`Conta ${mes} lote ${lote}: ${e.message}`);
+      }
+    }
+  }
+}
+
 async function main() {
   const inicio = `${String(cfg.COMPETENCIA_INICIAL.mm).padStart(2, '0')}/${cfg.COMPETENCIA_INICIAL.yyyy}`;
   const fim = `${String(cfg.COMPETENCIA_FINAL.mm).padStart(2, '0')}/${cfg.COMPETENCIA_FINAL.yyyy}`;
   const pasta = cfg.pastaDemonstrativo();
-  log(`Camarj — Demonstrativo de Pagamento ${inicio} a ${fim}`);
+  const pastaConta = cfg.pastaDemonstrativo('AnaliseConta');
+  log(`Camarj — Demonstrativo de Pagamento + Análise de Conta (XML) ${inicio} a ${fim}`);
   log(`Pasta de saída: ${pasta}`);
   fs.mkdirSync(pasta, { recursive: true });
 
@@ -220,6 +353,16 @@ async function main() {
   const resumo = { salvos: 0, pulados: 0, erros: [] };
   try {
     await login(page);
+  } catch (e) {
+    log(`ERRO no login: ${e.message}`);
+    await salvarDebug(page, 'erro_login');
+    await browser.close();
+    process.exitCode = 1;
+    return;
+  }
+
+  try {
+    log('— Demonstrativo de Pagamento —');
     await abrirDemonstrativoPagamento(page);
 
     const competencias = await page.evaluate(() =>
@@ -266,9 +409,17 @@ async function main() {
       }
     }
   } catch (e) {
-    log(`ERRO: ${e.message}`);
-    await salvarDebug(page, 'erro_geral');
-    process.exitCode = 1;
+    log(`ERRO no Demonstrativo de Pagamento: ${e.message}`);
+    resumo.erros.push(`Pagamento: ${e.message}`);
+    await salvarDebug(page, 'erro_pagamento');
+  }
+
+  try {
+    await processarAnaliseConta(page, pastaConta, resumo);
+  } catch (e) {
+    log(`ERRO no Demonstrativo de Conta Médica: ${e.message}`);
+    resumo.erros.push(`Análise de Conta: ${e.message}`);
+    await salvarDebug(page, 'erro_analise_conta');
   } finally {
     await browser.close();
   }

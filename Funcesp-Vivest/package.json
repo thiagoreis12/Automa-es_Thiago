@@ -23,6 +23,7 @@
   ],
   "license": "ISC",
   "dependencies": {
+    "adm-zip": "^0.5.16",
     "dotenv": "^17.2.3",
     "playwright": "^1.40.1",
     "winston": "^3.11.0"

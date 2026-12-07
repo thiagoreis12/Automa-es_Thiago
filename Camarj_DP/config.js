@@ -1,10 +1,11 @@
 // Configuração Camarj — Portal do Credenciado (TopSaúde)
-// Demonstrativo de Pagamento Médico (XML TISS)
+// Demonstrativo de Pagamento Médico + Demonstrativo de Conta Médica (Análise de Conta) — XML TISS
 const path = require('path');
 require('dotenv').config({ path: path.join(__dirname, '.env') });
 const {
   resolveDownloadsRoot,
   PASTA_DEMONSTRATIVO_PAGAMENTO,
+  PASTA_DEMONSTRATIVO_CONTA,
   resolveSubclinica,
   joinClinica,
 } = require(path.join(__dirname, '..', 'lib', 'clinicaDownloads.js'));
@@ -57,8 +58,10 @@ function getClinica() { return clinicaManager.get(); }
 
 const CONVENIO = 'Camarj';
 
-function pastaDemonstrativo() {
-  return joinClinica(PASTA_BASE, getClinica(), CONVENIO, resolveSubclinica(), PASTA_DEMONSTRATIVO_PAGAMENTO);
+// tipo 'AnaliseConta' → Demonstrativo de Conta; padrão → Demonstrativo de Pagamento.
+function pastaDemonstrativo(tipo) {
+  const nomeTipo = tipo === 'AnaliseConta' ? PASTA_DEMONSTRATIVO_CONTA : PASTA_DEMONSTRATIVO_PAGAMENTO;
+  return joinClinica(PASTA_BASE, getClinica(), CONVENIO, resolveSubclinica(), nomeTipo);
 }
 
 module.exports = {
